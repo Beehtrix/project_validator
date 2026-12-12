@@ -568,7 +568,8 @@ def shortfalls(found: Score, *, require: Iterable[str] = (), min_completeness: f
     short = [reason for check in require if (reason := _not_in_place(found, check)) is not None]
     if min_completeness is not None and found.base < min_completeness:
         short.append(
-            f"{_number(found.base)}% of the gates in place is below --min-completeness {_number(min_completeness)}"
+            f"the score, {_number(found.base)}% without extra credit, is below --min-completeness "
+            f"{_number(min_completeness)}"
         )
     return short
 
