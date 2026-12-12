@@ -100,10 +100,11 @@ and tools (`policy/hints.toml`): `coverage (C++ in lib): +4.2 points; consider m
 
 ## Gates
 
-`--require CHECK[,CHECK...]` fails the run (exit 1, the reason on stderr) unless every slot of those checks is in place;
-`--min-completeness PERCENT` unless that share of the gates is. A slot is in place when it passes with its strongest
-tool at least half strong. A required check that applies nowhere is met; one `--only` or `--skip` leaves out is a usage
-error.
+`--require CHECK[,CHECK...]` fails the run (exit 3, the reason on stderr) unless every slot of those checks is in place;
+`--min-completeness PERCENT` unless the score, without extra credit, is at least that: the weighted figure, not the
+count of gates beside it. Exit 3 wins over a failing check's 1, so a CI gate on a floor tells the two apart. A slot is
+in place when it passes with its strongest tool at least half strong. A required check that applies nowhere is met; one
+`--only` or `--skip` leaves out is a usage error.
 
 ## Since an earlier score
 

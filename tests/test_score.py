@@ -10,7 +10,7 @@ import json
 import unittest
 from typing import Any
 
-from project_validator.cli import EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE, main
+from project_validator.cli import EXIT_FAILURE, EXIT_FLOOR, EXIT_SUCCESS, EXIT_USAGE, main
 from project_validator.core import Check, Placed, Result, Status
 from project_validator.runner import Report
 from project_validator.score import (
@@ -457,7 +457,7 @@ class GateTests(unittest.TestCase):
             shortfalls(missing, min_completeness=89, require=("type-checking",)),
             [
                 "type-checking: 1 of 1 slots not in place",
-                "88.89% of the gates in place is below --min-completeness 89",
+                "the score, 88.89% without extra credit, is below --min-completeness 89",
             ],
         )
 
@@ -480,8 +480,18 @@ class GateCliTests(unittest.TestCase):
         self.assertEqual(self._run(*only, project)[0], EXIT_SUCCESS)
         self.assertEqual(self._run(*only, "--min-completeness", "50", project)[0], EXIT_SUCCESS)
         code, errors = self._run(*only, "--require", "dependency-management", project)
-        self.assertEqual(code, EXIT_FAILURE)
+        self.assertEqual(code, EXIT_FLOOR)
         self.assertIn("score below its floor: dependency-management: 1 of 1 slots not in place", errors)
+
+    def test_a_missed_floor_exits_3_and_a_failing_check_alone_1(self) -> None:
+        """#555: a CI gate on the floor tells a missed floor from a failing check without reading stderr."""
+        project = str(FIXTURES / "bare_python")
+        only = ("--only", "dependency-management,license")
+        self.assertEqual(self._run(*only, project)[0], EXIT_FAILURE)
+        self.assertEqual(self._run(*only, "--min-completeness", "10", project)[0], EXIT_FAILURE)
+        code, errors = self._run(*only, "--min-completeness", "90", project)
+        self.assertEqual(code, EXIT_FLOOR)
+        self.assertRegex(errors, r"score below its floor: the score, [\d.]+% without extra credit, is below")
 
     def test_a_complete_project_meets_every_floor(self) -> None:
         project = str(FIXTURES / "well_configured_python")

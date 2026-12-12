@@ -45,6 +45,7 @@ from project_validator.views.progress import ProgressView
 EXIT_SUCCESS = 0
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
+EXIT_FLOOR = 3  # a score floor (`--require`, `--min-completeness`) missed, whatever the checks did
 
 
 def _names(values: list[str]) -> list[str]:
@@ -197,13 +198,14 @@ def _add_score_options(parser: argparse.ArgumentParser) -> None:
         action="append",
         default=[],
         metavar="CHECKS",
-        help="fail unless every slot of these checks is in place (a check that applies nowhere is met)",
+        help="exit 3 unless every slot of these checks is in place (a check that applies nowhere is met)",
     )
     parser.add_argument(
         "--min-completeness",
         type=_percent,
         metavar="PERCENT",
-        help="fail unless at least this share of the quality gates that apply is in place (0 to 100)",
+        help="exit 3 unless the score, the weighted share of the gates in place without extra credit, is at least "
+        "this (0 to 100)",
     )
 
 
@@ -536,14 +538,17 @@ def _judge(
     analysis: Analysis,
     before: Mapping[str, object] | None,
 ) -> int:
-    """Print the analysis and comparison; the exit code covers the checks, score floors and `--no-regression`."""
+    """Print the analysis and comparison; the exit code covers the checks, score floors and `--no-regression`: a
+    missed floor exits 3 even when a check also fails, so a CI gate on the floor can tell it apart."""
     compared = None if before is None or analysis.score is None else compare(before, analysis.score)
     _print_analysis(analysis, arguments, compared)
     if (cause := analysis.error) is not None:
         return _extraction_failed(parser, cause)
     passed = succeeded(list(analysis.reports), strict=arguments.strict)
-    floors = _meets_floors(parser, arguments, analysis) and _holds_ground(parser, arguments, compared)
-    return EXIT_SUCCESS if floors and passed else EXIT_FAILURE
+    held = _holds_ground(parser, arguments, compared)
+    if not _meets_floors(parser, arguments, analysis):
+        return EXIT_FLOOR
+    return EXIT_SUCCESS if held and passed else EXIT_FAILURE
 
 
 def _earlier_score(arguments: argparse.Namespace, dump: str) -> Mapping[str, object] | str | None:

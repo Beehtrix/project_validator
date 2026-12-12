@@ -60,7 +60,8 @@ What `--help` leaves out:
   unknown, never empty: its tasks, scripts and test command may be what CI runs.
 - **Other repositories' workflows and actions** are not read: a job that calls another repository's reusable
   workflow, or only an action the validator does not know, is unknown.
-- **Exit codes:** `0` everything passed, `1` a check failed or errored, `2` usage error.
+- **Exit codes:** `0` everything passed, `1` a check failed or errored, `2` usage error, `3` a score floor
+  (`--require`, `--min-completeness`) was missed, whether or not a check also failed.
 - **Same output every run.** Two runs of one commit print the same bytes in every format: no timings, clock or
   absolute paths. Timings show only in the progress on stderr and in the TUI.
 
