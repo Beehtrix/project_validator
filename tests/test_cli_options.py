@@ -128,6 +128,18 @@ class HelpTests(unittest.TestCase):
                 if action.metavar:
                     self.assertIn(str(action.metavar), text)
 
+    def test_the_help_says_which_score_options_change_the_exit_code(self) -> None:
+        text = _normalised(_parser().format_help())
+        for promise in (
+            "also score the project's tooling: the share of the quality gates that apply to it that are in place "
+            "(100%: all of them; extra credit above for complementary tools), and the next steps (the statuses and "
+            "exit code do not change)",
+            "exit 3 unless every slot of these checks is in place",
+            "exit 3 unless the score, the weighted share of the gates in place without extra credit, is at least",
+        ):
+            with self.subTest(promise=promise):
+                self.assertIn(_normalised(promise), text)
+
 
 class ListingFormatTests(unittest.TestCase):
     def test_list_as_json_is_indented_by_two(self) -> None:
