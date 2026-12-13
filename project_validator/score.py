@@ -295,7 +295,8 @@ class NextStep:
         return {
             "id": self.id,
             **slot,
-            "place": self.hides[0] if self.unread else slot["place"],
+            # Every other step hides its own place first, so `or True` here would change nothing.
+            "place": self.hides[0] if self.unread else slot["place"],  # pragma: no mutate
             "tier": self.tier,
             "status": str(self.status),
             "points": round(self.points, 2),

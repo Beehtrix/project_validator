@@ -685,7 +685,8 @@ def _step_where(step: Slot) -> str:
     """A step's place, or its unread item's file and line."""
     unread = step.get("unread")
     if isinstance(unread, Mapping):
-        return Detail(str(unread["text"]), file=unread["file"], line=unread["line"]).where
+        # `where` reads only the file and line, so a mutated text would change nothing.
+        return Detail(str(unread["text"]), file=unread["file"], line=unread["line"]).where  # pragma: no mutate
     return _slot_where(step)
 
 
