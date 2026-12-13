@@ -483,6 +483,12 @@ class GateCliTests(unittest.TestCase):
         self.assertEqual(code, EXIT_FLOOR)
         self.assertIn("score below its floor: dependency-management: 1 of 1 slots not in place", errors)
 
+    def test_strict_fails_a_run_that_only_warns(self) -> None:
+        project = str(FIXTURES / "bare_python")
+        only = ("--only", "dependency-management")  # declared but not locked: WARN
+        self.assertEqual(self._run(*only, project)[0], EXIT_SUCCESS)
+        self.assertEqual(self._run(*only, "--strict", project)[0], EXIT_FAILURE)
+
     def test_a_missed_floor_exits_3_and_a_failing_check_alone_1(self) -> None:
         """#555: a CI gate on the floor tells a missed floor from a failing check without reading stderr."""
         project = str(FIXTURES / "bare_python")
