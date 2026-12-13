@@ -10,6 +10,7 @@ import json
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from typing import Any
 from unittest import mock
 
@@ -25,6 +26,7 @@ from project_validator.score import (
     SCORE_VERSION,
     UNSCORED,
     Score,
+    _rank,
     family,
     priority_of,
     score,
@@ -116,6 +118,11 @@ class PercentTests(unittest.TestCase):
     def test_an_error_stays_in_the_slots_and_fills_nothing(self) -> None:
         reports = [report("tests-run", PASS, place(PASS)), report("type-checking", ERROR, place(ERROR))]
         self.assertAlmostEqual(scored(reports).percent, 100 * 2 / 3.5)
+
+    def test_a_pass_is_held_back_by_nothing(self) -> None:
+        passed = Placed(ecosystem="C++", unit=".", result=Result(status=PASS, message="", held="rest"))
+        (cell,) = scored(report("tests-run", PASS, passed)).cells
+        self.assertEqual(cell.held, "")
 
     def test_a_skip_is_not_a_slot(self) -> None:
         reports = [report("tests-run", PASS, place(PASS)), report("type-checking", SKIP, place(SKIP))]
@@ -310,6 +317,16 @@ class NextStepTests(unittest.TestCase):
             ],
         )
 
+    def test_points_alike_to_six_places_tie(self) -> None:
+        (step,) = scored(report("coverage", FAIL, place(FAIL))).next_steps
+
+        def ranked(b: float, a: float) -> list[str]:
+            steps = [replace(step, check="b", points=b), replace(step, check="a", points=a)]
+            return [found.check for found in sorted(steps, key=_rank)]
+
+        self.assertEqual(ranked(1.0000004, 1.0000001), ["a", "b"])
+        self.assertEqual(ranked(1.4, 1.2), ["b", "a"])
+
     def test_a_next_step_says_what_to_do_where_and_what_it_is_worth(self) -> None:
         reports = [
             report("tests-run", PASS, place(PASS)),
@@ -333,10 +350,22 @@ ACTION = Detail(
     line=7,
 )
 SCRIPT = Detail("not read: ci/check.sh: it is not a file (Makefile:3)", file="Makefile", line=3)
+FETCHED = Detail("not read: the action o/a@v1: its action.yml is not read", file="ci.yml", line=7)
 
 
 def unknown(*unread: str, ecosystem: str = "C++") -> Placed:
     return place(ERROR, ecosystem=ecosystem, details=(*unread, "pass --allow-unknown to judge only what could be read"))
+
+
+def each_kind_of_step() -> Score:
+    """A step of each kind, most points first: an unread item, a slot in a unit, a slot with nothing to say, and a
+    project-wide slot."""
+    return scored(
+        report("coverage", FAIL, place(FAIL, unit="lib", message="no coverage", details=("run gcovr",))),
+        report("tests-run", ERROR, unknown(FETCHED)),
+        report("fuzz-testing", FAIL, place(FAIL)),
+        project_wide("license", FAIL),
+    )
 
 
 def _unread_project_json() -> str:
@@ -407,6 +436,7 @@ class UnreadStepTests(unittest.TestCase):
         lost = sum(step.points for step in found.next_steps if step.unread)
         self.assertAlmostEqual(found.worth("tests-run"), lost)
         self.assertEqual(found.check_of(found.steps_for("tests-run")[0].hides[0]), "tests-run")
+        self.assertEqual(scored().worth("tests-run"), 0)
 
     def test_only_another_repository_s_workflow_or_action_is_fetched(self) -> None:
         """`--fetch` reads other repositories' workflows and actions; a local one needs a readable step."""
@@ -429,6 +459,8 @@ class UnreadStepTests(unittest.TestCase):
             (data["check"], data["place"], data["hides"]), ("", "check-coverage--cpp--root", [data["place"]])
         )
         self.assertEqual(schema_errors(data, "results", "next-step"), [])
+        data = each_kind_of_step().next_steps[0].as_dict()
+        self.assertEqual((data["ecosystem"], data["unit"], data["points"]), ("", "", 33.33))
 
     def test_a_project_with_one_unreadable_step_has_one_step_for_it(self) -> None:
         """The validator's JSON for a project whose only CI job runs an action it cannot read."""

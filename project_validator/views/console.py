@@ -308,7 +308,7 @@ class _Renderer:
         self.print(self.text("Next steps", style="bold"))
         steps = self.rich["table"].Table.grid(padding=(0, 2))
         steps.add_column(no_wrap=True, justify="right")
-        steps.add_column(ratio=1)
+        steps.add_column()
         for step in scored.next_steps[: None if self.verbose else NEXT_STEPS]:
             head = self.text.assemble((step.gate, "bold"))
             if step.where:

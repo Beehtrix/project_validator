@@ -533,10 +533,12 @@ def _check(analysis: Analysis, report: Report) -> str:
 def _check_links(scored: Score | None, check: str) -> str:
     """Links to where else the report speaks of a check (upstream #551 N4): its next steps and their worth, the first
     cause it loses points to, and its page on the site."""
-    links = []
     steps = scored.steps_for(check) if scored else ()
-    if scored and steps:
-        links += [f"Worth +{scored.worth(check):.1f}", f'<a href="#{steps[0].id}">in Next steps ↑</a>']
+    links = (
+        [f"Worth +{scored.worth(check):.1f}", f'<a href="#{steps[0].id}">in Next steps ↑</a>']
+        if scored and steps
+        else []
+    )
     losses = scored.losses() if scored else ()
     cause = next((each.cause for each in losses if any(lost.check == check for lost in each.slots)), None)
     if cause is not None:

@@ -25,6 +25,7 @@ from project_validator.views import html, tui
 from tests import build_site
 from tests.support import make_context, temp_project
 from tests.test_grid import cxx, language_check, linked, placed_report, universal
+from tests.test_score import FAIL, WARN, each_kind_of_step, place, report, scored
 
 PROJECT = {
     "CMakeLists.txt": "project(app CXX)\n",
@@ -39,6 +40,14 @@ GIT = Git(commit="c" * 40, branch="main", web="https://github.com/o/r")
 def analysed(files: dict[str, str] = PROJECT) -> Analysis:
     with temp_project(files) as root:
         return analyse(make_context(root), discover().checks)
+
+
+def _check_links(analysis: Analysis, check: str) -> str:
+    """The links under `check`'s result in `analysis`'s report."""
+    document = html.render(analysis)
+    found = document[document.index(f'id="{check_id(check)}"') :]
+    start = found.index('<p class="check-links">')
+    return found[start : found.index("</p>", start) + len("</p>")]
 
 
 class HtmlLinkTests(unittest.TestCase):
@@ -70,6 +79,15 @@ class HtmlLinkTests(unittest.TestCase):
         cause = next(each.cause for each in scored.losses() if any(lost.check == step.check for lost in each.slots))
         self.assertIn(f'<a href="#{loss_id(cause)}">in Points lost ↑</a>', links)
         self.assertIn(f'<a href="{checks_url(step.check)}">what this check means ↗</a>', links)
+
+    def test_a_check_s_links_name_its_own_first_cause(self) -> None:
+        found = scored(report("tests-run", FAIL, place(FAIL)), report("coverage", WARN, place(WARN)))
+        self.assertEqual(
+            _check_links(dataclasses.replace(self.analysis, score=found), "coverage"),
+            '<p class="check-links">Worth +25.0 · <a href="#step-coverage--cpp--root">in Next steps ↑</a> · '
+            f'<a href="#loss-warning">in Points lost ↑</a> · <a href="{checks_url("coverage")}">what this check means '
+            "↗</a></p>",
+        )
 
     def test_a_check_with_nothing_to_do_only_says_what_it_means(self) -> None:
         check = self.document[self.document.index('id="check-large-files"') :]
@@ -285,6 +303,16 @@ class TuiEntryTests(unittest.TestCase):
         self.assertEqual([check for _, check in steps], [step.check for step in scored.next_steps])
         self.assertTrue(any("[dim]C++[/]" in label for label, _ in steps))
         self.assertTrue(lost and all(label.startswith("[red]-") for label, _ in lost))
+        kinds = tui.step_entries(dataclasses.replace(analysis, score=each_kind_of_step()))
+        self.assertEqual(
+            kinds,
+            [
+                ("[green]+33.3[/] not read [dim]ci.yml:7[/]", "tests-run"),
+                ("[green]+33.3[/] coverage [dim]C++ in lib[/]", "coverage"),
+                ("[green]+25.0[/] fuzz-testing [dim]C++[/]", "fuzz-testing"),
+                ("[green]+8.3[/] license", "license"),
+            ],
+        )
         unscored = dataclasses.replace(analysis, score=None)
         self.assertEqual((tui.step_entries(unscored), tui.lost_entries(unscored)), ([], []))
 

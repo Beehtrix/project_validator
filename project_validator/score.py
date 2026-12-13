@@ -209,6 +209,11 @@ class Cell:
             return 0.0
         return sum(EXTRA[: max(0, len(self.families) - 1)]) * self.weight * self.reach * self.power
 
+    @property
+    def credit(self) -> float:
+        """Slots filled and extra credit."""
+        return self.filled + self.extra
+
     def as_dict(self) -> dict[str, object]:
         return {
             **slot_dict(self.check, self.ecosystem, self.unit),
@@ -598,9 +603,7 @@ def _reenabled(cells: Sequence[Cell], slots: float, turned: Iterable[TurnedOff])
     """A next step for each disabled bug-finding diagnostic whose re-enabling restores points or extra credit."""
     for off in turned:
         found = [cell for cell in cells if off.tool in cell.tools and cell.status is Status.PASS]
-        restored = (_restored(cell, off) for cell in found)
-        gained = sum(new.filled + new.extra - old.filled - old.extra for old, new in zip(found, restored, strict=True))
-        points = 100.0 * gained / slots
+        points = 100.0 * sum(_restored(cell, off).credit - cell.credit for cell in found) / slots
         if points >= SMALLEST_STEP:
             yield NextStep(
                 check=found[0].check,
