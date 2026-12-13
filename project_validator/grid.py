@@ -254,9 +254,9 @@ def _next_steps(scored: Score) -> list[str]:
     body = [
         [
             f"+{step.points:.1f}",
-            f"{_anchor(step.id)}{_check(step.check)}",
+            f"{_anchor(step.id)}{_check(step.check) if step.check else _md(step.gate)}",
             _md(step.where or "the whole project"),
-            _md(step.hint or step.message),
+            _md(step.todo),
         ]
         for step in scored.next_steps[:NEXT_STEPS]
     ]

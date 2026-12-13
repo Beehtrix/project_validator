@@ -15,7 +15,8 @@ a language in a unit; whole-project gates (a licence, CI) are one slot each.
 - **Extra credit**, only where more tools find more (`EXTRA_CREDIT`): a second distinct tool family earns a quarter
   slot, a third a tenth. It is **held** until every slot is filled, so 100% always means every gate is in place.
 
-Next steps are the unfilled slots, most points first.
+Next steps are the unfilled slots, most points first. An unknown slot's unread items are next steps of their own
+instead, each worth its share of every slot it hides (upstream #586).
 """
 
 from __future__ import annotations
@@ -27,11 +28,12 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from project_validator import policy_tables
-from project_validator.addresses import place_id, step_id
-from project_validator.core import FILLS, Result, Status, filled_by
+from project_validator.addresses import place_id, step_id, unread_step_id
+from project_validator.core import FILLS, Detail, Result, Status, filled_by
 from project_validator.facts import Facts
 from project_validator.hints import hint
 from project_validator.judging import NOT_FOR_AUXILIARY
+from project_validator.policy import UNREAD, unread_action
 from project_validator.runner import Report
 from project_validator.strength import COVERED, TurnedOff
 
@@ -120,6 +122,17 @@ class Cell:
     strengths: tuple[float, ...] = ()
     # See `Result.held`.
     held: str = ""
+    # For an ERROR, the details of what was not read (`policy.UNREAD`), each a next step of its own.
+    unread: tuple[str, ...] = ()
+
+    @property
+    def place(self) -> str:
+        return place_id(self.check, self.ecosystem, self.unit)
+
+    @property
+    def lost(self) -> float:
+        """The slots it lacks: weight minus filled."""
+        return self.weight - self.filled
 
     @property
     def strength(self) -> float:
@@ -219,11 +232,15 @@ def where(ecosystem: str, unit: str) -> str:
     return " in ".join(part for part in (ecosystem, {"": "", ".": ""}.get(unit, unit)) if part)
 
 
+# How a step for an unread item is named where a step names its check.
+UNREAD_GATE = "not read"
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class NextStep:
-    """A slot not filled, and what filling it is worth."""
+    """A slot not filled, or an unread item hiding slots (`unread`), and what filling them is worth."""
 
-    check: str
+    check: str  # "" for an unread item
     ecosystem: str
     unit: str
     tier: str
@@ -231,35 +248,56 @@ class NextStep:
     points: float  # how much the percent rises
     message: str = ""
     hint: str = ""
+    # The detail of the unread item (see `Cell.unread`); "" for a slot's own step.
+    unread: str = ""
+    # The places of the slots it fills, the heaviest first.
+    hides: tuple[str, ...] = ()
+
+    @property
+    def gate(self) -> str:
+        """The check, or `UNREAD_GATE`."""
+        return self.check or UNREAD_GATE
 
     @property
     def where(self) -> str:
-        return where(self.ecosystem, self.unit)
+        """`C++ in lib`, or an unread item's file and line."""
+        return Detail.of(self.unread).where if self.unread else where(self.ecosystem, self.unit)
+
+    @property
+    def todo(self) -> str:
+        """What to do: the hint, else the message; for an unread item, what was not read and the action."""
+        if self.unread:
+            return "; ".join(part for part in (self.message, self.hint) if part)
+        return self.hint or self.message
 
     def describe(self, *, worth: bool = True) -> str:
         """`coverage (C++ in lib): +4.2 points; consider running gcovr in CI`; the points only when `worth`."""
-        where = f"{self.check} ({self.where})" if self.where else self.check
+        where = f"{self.gate} ({self.where})" if self.where else self.gate
         said: list[str] = []
         if worth:
             said.append(f"+{_points(self.points)} points")
-        if self.hint:
-            said.append(self.hint)
+        if todo := self.todo if self.unread else self.hint:
+            said.append(todo)
         return f"{where}: {'; '.join(said)}" if said else where
 
     @property
     def id(self) -> str:
         """Where the step is listed (see `project_validator.addresses`)."""
-        return step_id(self.check, self.ecosystem, self.unit)
+        return unread_step_id(self.unread) if self.unread else step_id(self.check, self.ecosystem, self.unit)
 
     def as_dict(self) -> dict[str, object]:
+        slot = slot_dict(self.check, self.ecosystem, self.unit)
         return {
             "id": self.id,
-            **slot_dict(self.check, self.ecosystem, self.unit),
+            **slot,
+            "place": self.hides[0] if self.unread else slot["place"],
             "tier": self.tier,
             "status": str(self.status),
             "points": round(self.points, 2),
             "message": self.message,
             "hint": self.hint,
+            "unread": Detail.of(self.unread).as_dict() if self.unread else None,
+            "hides": list(self.hides),
         }
 
 
@@ -327,6 +365,25 @@ class Score:
     def units(self) -> dict[str, tuple[float, float]]:
         """Unit -> (filled, slots) (upstream #295); whole-project gates are under ""."""
         return self._tally(lambda cell: cell.unit)
+
+    def steps_for(self, check: str) -> tuple[NextStep, ...]:
+        """The next steps that fill a slot of `check`: its own, and the unread items hiding one."""
+        places = {cell.place for cell in self.cells if cell.check == check}
+        return tuple(
+            step
+            for step in self.next_steps
+            if step.check == check or (step.unread and not places.isdisjoint(step.hides))
+        )
+
+    def worth(self, check: str) -> float:
+        """What `check`'s next steps are worth to it: its own, and its slots' share of the unread items'."""
+        own = sum(step.points for step in self.next_steps if step.check == check)
+        hidden = sum(cell.lost for cell in self.cells if cell.check == check and cell.unread)
+        return own + 100.0 * hidden / self.slots if self.slots else own
+
+    def check_of(self, place: str) -> str:
+        """The check whose slot `place` is."""
+        return next(cell.check for cell in self.cells if cell.place == place)
 
     @property
     def several_units(self) -> bool:
@@ -451,12 +508,20 @@ def _cell(check: str, ecosystem: str, unit: str, tier: str, result: Result, tool
         share=result.share,
         floor=result.floor,
         held=result.held if result.status is not Status.PASS else "",
+        unread=_unread(result),
     )
 
 
-def _rank(step: NextStep) -> tuple[float, str, str, str]:
-    """Most points first, then by check, language, unit."""
-    return (-round(step.points, 6), step.check, step.ecosystem, step.unit)
+def _unread(result: Result) -> tuple[str, ...]:
+    """An error's details of what was not read, each once."""
+    if result.status is not Status.ERROR:
+        return ()
+    return tuple(dict.fromkeys(detail for detail in result.details if detail.startswith(UNREAD)))
+
+
+def _rank(step: NextStep) -> tuple[float, str, str, str, str]:
+    """Most points first, then by check, language, unit and unread item."""
+    return (-round(step.points, 6), step.check, step.ecosystem, step.unit, step.unread)
 
 
 _WEAKENED = "its tools are turned off more than half (strength {strength:.2f})"
@@ -464,20 +529,45 @@ _WEAKENED_HINT = "turn back on what their configuration and the code's suppressi
 
 
 def _next_steps(cells: Sequence[Cell], slots: float) -> Iterator[NextStep]:
-    return (
+    """A step per slot not filled, except that a slot with unread items is filled by theirs (`_unread_steps`)."""
+    yield from (
         NextStep(
             check=cell.check,
             ecosystem=cell.ecosystem,
             unit=cell.unit,
             tier=cell.tier,
             status=cell.status,
-            points=100.0 * (cell.weight - cell.filled) / slots,
+            points=100.0 * cell.lost / slots,
             message=cell.message if cell.status is not Status.PASS else _WEAKENED.format(strength=cell.strength),
             hint=cell.hint if cell.status is not Status.PASS else _WEAKENED_HINT,
+            hides=(cell.place,),
         )
         for cell in cells
-        if not cell.passes
+        if not cell.passes and not cell.unread
     )
+    yield from _unread_steps(cells, slots)
+
+
+def _unread_steps(cells: Sequence[Cell], slots: float) -> Iterator[NextStep]:
+    """A step per unread item, worth its share of each slot it hides: a slot's points split evenly over its items."""
+    hidden: dict[str, list[Cell]] = {}
+    for cell in cells:
+        for found in cell.unread:
+            hidden.setdefault(found, []).append(cell)
+    for found, hiding in hidden.items():
+        heaviest = sorted(hiding, key=lambda cell: -cell.weight)
+        yield NextStep(
+            check="",
+            ecosystem="",
+            unit="",
+            tier=heaviest[0].tier,
+            status=Status.ERROR,
+            points=sum(100.0 * cell.lost / slots / len(cell.unread) for cell in hiding),
+            message=found.removeprefix(UNREAD),
+            hint=unread_action(found),
+            unread=found,
+            hides=tuple(cell.place for cell in heaviest),
+        )
 
 
 def _weighed(cells: Iterable[Cell], strengths: Mapping[str, float]) -> tuple[Cell, ...]:
@@ -522,6 +612,7 @@ def _reenabled(cells: Sequence[Cell], slots: float, turned: Iterable[TurnedOff])
                 message=f"re-enable {off.diagnostic} in {off.path} ({off.tool})",
                 hint=f"re-enable {off.diagnostic} in {off.path} and fix what {off.tool} finds"
                 + (f"; {off.why}" if off.why else ""),
+                hides=tuple(cell.place for cell in found),
             )
 
 
@@ -587,6 +678,7 @@ __all__ = [
     "PRIORITY",
     "SCORE_VERSION",
     "SMALLEST_STEP",
+    "UNREAD_GATE",
     "UNSCORED",
     "Cell",
     "NextStep",

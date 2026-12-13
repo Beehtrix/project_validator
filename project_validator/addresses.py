@@ -10,6 +10,7 @@ The ids (`docs/architecture.md`, "Ids and locations"):
     check-<check>--<ecosystem>             a place of the whole project: check-ci-present--python
     check-<check>--project                 the whole project's own result: check-license--project
     step-<check>--<ecosystem>--<unit>      a next step, named like its place: step-coverage--csharp--root
+    step-unread-<digest>                   the next step for one unread item, by its text: step-unread-3f2a9c01d4e5
     language-<language>                    a language's or format's view: language-cpp, language-csharp
     loss-<cause>                           a cause of lost points: loss-failing
 
@@ -24,6 +25,7 @@ differing only in separators or case would collide, which no project's units do.
 
 from __future__ import annotations
 
+import hashlib
 import re
 
 ROOT = "root"  # the root unit's key
@@ -66,6 +68,11 @@ def step_id(check: str, ecosystem: str, unit: str) -> str:
     return f"step-{key(check)}--{_where(ecosystem, unit)}"
 
 
+def unread_step_id(unread: str) -> str:
+    """`step-unread-3f2a9c01d4e5`: the next step for an unread item, from its detail's text (which names its file)."""
+    return f"step-unread-{hashlib.sha256(unread.encode()).hexdigest()[:12]}"
+
+
 def language_id(language: str) -> str:
     """`language-cpp`: a language's or format's view."""
     return f"language-{key(language)}"
@@ -99,4 +106,5 @@ __all__ = [
     "loss_id",
     "place_id",
     "step_id",
+    "unread_step_id",
 ]

@@ -188,15 +188,18 @@ def next_steps(analysis: Analysis) -> str:
 
 
 def step_entries(analysis: Analysis) -> list[tuple[str, str]]:
-    """(tree label, check shown when selected) for each next step (upstream #551 N9)."""
-    steps = analysis.score.next_steps if analysis.score is not None else ()
+    """(tree label, check shown when selected) for each next step (upstream #551 N9); an unread item's shows the check
+    of the heaviest slot it hides."""
+    scored = analysis.score
+    if scored is None:
+        return []
     return [
         (
-            f"[green]+{step.points:.1f}[/] {markup(step.check)}"
+            f"[green]+{step.points:.1f}[/] {markup(step.gate)}"
             + (f" [dim]{markup(step.where)}[/]" if step.where else ""),
-            step.check,
+            step.check or scored.check_of(step.hides[0]),
         )
-        for step in steps
+        for step in scored.next_steps
     ]
 
 

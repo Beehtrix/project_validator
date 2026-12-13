@@ -6,18 +6,21 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import os
 import re
+import tempfile
 import unittest
 from typing import ClassVar
 from unittest import mock
 
 from project_reports import site
 from project_validator import grid
-from project_validator.addresses import SITE, checks_url, loss_id
+from project_validator.addresses import SITE, check_id, checks_url, loss_id
 from project_validator.analysis import Analysis, Git, analyse
 from project_validator.core import Detail, Placed, Result
 from project_validator.plugins import discover
 from project_validator.runner import Report
+from project_validator.score import NextStep, Score
 from project_validator.views import html, tui
 from tests import build_site
 from tests.support import make_context, temp_project
@@ -96,6 +99,66 @@ class HtmlLinkTests(unittest.TestCase):
             self.assertEqual(html._ecosystem_page("Crystal"), "u")
             self.assertIsNone(html._ecosystem_page("Crystal", "coverage"))
             self.assertEqual(html._accepts("Crystal", "coverage"), "")
+
+
+# PROJECT, its CI running only an action the validator cannot read.
+UNREAD = {
+    **PROJECT,
+    ".github/workflows/ci.yml": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n"
+    "      - uses: actions/checkout@v4\n      - uses: some-org/build-action@v1\n",
+}
+
+
+class UnreadStepLinkTests(unittest.TestCase):
+    """An unread item's next step (upstream #586) links its file, and each check it hides links it."""
+
+    analysis: ClassVar[Analysis]
+    document: ClassVar[str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        with tempfile.TemporaryDirectory() as cache, mock.patch.dict(os.environ, {"XDG_CACHE_HOME": cache}):
+            cls.analysis = dataclasses.replace(analysed(UNREAD), git=GIT)
+        cls.document = html.render(cls.analysis)
+
+    def _step(self) -> tuple[NextStep, Score]:
+        """The unread item's step, and the score."""
+        scored = self.analysis.score
+        if scored is None:
+            self.fail("the analysis has no score")
+        (step,) = (step for step in scored.next_steps if step.unread)
+        return step, scored
+
+    def test_the_step_links_its_file_and_every_check_it_hides_links_the_step(self) -> None:
+        step, scored = self._step()
+        hero = self.document[self.document.index("<h3>Next steps</h3>") : self.document.index("All next steps")]
+        url = f"https://github.com/o/r/blob/{'c' * 40}/.github/workflows/ci.yml#L7"
+        self.assertIn(f'<a href="{url}">not read</a>', hero)
+        hidden = {scored.check_of(place) for place in step.hides}
+        self.assertGreater(len(hidden), 1)
+        for check in hidden:
+            with self.subTest(check=check):
+                found = self.document[self.document.index(f'id="{check_id(check)}"') :]
+                links = found[found.index('<p class="check-links">') : found.index("</p>", found.index("check-links"))]
+                self.assertIn(f'<a href="#{step.id}">in Next steps ↑</a>', links)
+                self.assertIn(f"Worth +{scored.worth(check):.1f}", links)
+
+    def test_the_steps_table_names_the_item_and_where_it_is(self) -> None:
+        step, _ = self._step()
+        table = self.document[self.document.index('id="next"') :]
+        row = table[table.index(f'id="{step.id}"') : table.index("</tr>", table.index(f'id="{step.id}"'))]
+        self.assertIn(">not read<", row)
+        self.assertIn(".github/workflows/ci.yml:7", row)
+        self.assertIn("pass --fetch to read it", row)
+
+    def test_every_link_inside_the_report_finds_its_target(self) -> None:
+        targets = set(re.findall(r'href="#([^"]+)"', self.document))
+        self.assertEqual(targets - set(re.findall(r' id="([^"]+)"', self.document)), set())
+
+    def test_the_tui_shows_the_check_of_the_heaviest_slot_it_hides(self) -> None:
+        step, scored = self._step()
+        shown = [label for label, check in tui.step_entries(self.analysis) if check == scored.check_of(step.hides[0])]
+        self.assertIn("not read [dim].github/workflows/ci.yml:7[/]", " ".join(shown))
 
 
 class DetailLinkTests(unittest.TestCase):

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import unittest
 
+from project_validator.analysis import analyse
 from project_validator.checks.license import license_
 from project_validator.checks.warnings_as_errors import warnings_as_errors
 from project_validator.core import Result, Status
+from project_validator.plugins import discover
 from tests.checks.test_license import APACHE, MIT
 from tests.support import github_job, make_context, run_check, run_in_layout, temp_project
-from tests.test_hints import hints_of
 
 # bubbletea's CI calls charmbracelet/meta's reusable workflows, which run gofmt, go vet, golangci-lint, govulncheck.
 BUBBLETEA_CI = """\
@@ -51,17 +52,23 @@ DEPENDENCY_ANALYZE = """\
 
 class RemoteWorkflowsTests(unittest.TestCase):
     def test_unread_remote_workflows_are_advised_to_be_read_not_replaced(self) -> None:
-        # bubbletea: the top next steps asked to add gofmt, go vet, golangci-lint and govulncheck.
-        found = hints_of(
-            {
-                "go.mod": "module example.com/tea\n",
-                "tea.go": "package tea\n",
-                ".github/workflows/build.yml": BUBBLETEA_CI,
-            }
-        )
+        # bubbletea: the top next steps asked to add gofmt, go vet, golangci-lint and govulncheck. Each unread workflow
+        # is now one next step, asking to fetch it (upstream #586).
+        files = {
+            "go.mod": "module example.com/tea\n",
+            "tea.go": "package tea\n",
+            ".github/workflows/build.yml": BUBBLETEA_CI,
+        }
+        with temp_project(files) as root:
+            found = analyse(make_context(root), discover().checks).score
+        if found is None:
+            self.fail("not scored")
         for check in ("code-formatting", "static-analysis", "dependency-audit"):
             with self.subTest(check=check):
-                self.assertTrue(found[(check, "Go")].startswith("check the reusable workflows"), found[(check, "Go")])
+                steps = found.steps_for(check)
+                self.assertTrue(steps)
+                self.assertEqual({step.hint for step in steps}, {"pass --fetch to read it"})
+                self.assertTrue(all("charmbracelet/meta/.github/workflows/" in step.unread for step in steps))
 
 
 class MavenTests(unittest.TestCase):

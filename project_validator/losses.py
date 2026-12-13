@@ -17,7 +17,8 @@ CAUSES: dict[str, tuple[str, str]] = {
     "failing": ("Gates that fail", "put the gate in place in CI (each is a next step)"),
     "unknown": (
         "Gates whose answer is not known",
-        "make what CI runs readable (each check's details say what could not be read)",
+        "each unread item is a next step: pass --fetch for another repository's workflow or action, or run the tool "
+        "in a step the validator reads",
     ),
     "rest": (
         "Gates with the core but not the rest",

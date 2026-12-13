@@ -310,10 +310,10 @@ class _Renderer:
         steps.add_column(no_wrap=True, justify="right")
         steps.add_column(ratio=1)
         for step in scored.next_steps[: None if self.verbose else NEXT_STEPS]:
-            head = self.text.assemble((step.check, "bold"))
+            head = self.text.assemble((step.gate, "bold"))
             if step.where:
                 head.append(f"  {step.where}", style=ACCENT)
-            head.append("\n" + plain(step.hint or step.message), style="dim")
+            head.append("\n" + plain(step.todo), style="dim")
             steps.add_row(self.text(f"+{step.points:.1f}", style="bold green"), head)
         self.print(steps)
         if not self.verbose and len(scored.next_steps) > NEXT_STEPS:

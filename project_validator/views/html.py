@@ -33,7 +33,7 @@ from project_validator.facts.jobs import Job
 from project_validator.losses import NAMED_NOTE, NAMED_TITLE, in_points, named_entries
 from project_validator.project_map import LanguageFiles
 from project_validator.runner import Report
-from project_validator.score import NextStep, Score, floor_percent, where
+from project_validator.score import UNREAD_GATE, NextStep, Score, floor_percent, where
 from project_validator.views.common import (
     ABOUT_NOTE,
     ABOUT_TITLE,
@@ -171,15 +171,14 @@ def _breakdown(rows: Sequence[ScoreRow]) -> str:
     return f'<div class="breakdown">{"".join(cells)}</div>'
 
 
-def _top_steps(scored: Score) -> str:
+def _top_steps(scored: Score, git: Git) -> str:
     items = []
     for step in scored.next_steps[:5]:
         where = f" <span class=muted>({e(step.where)})</span>" if step.where else ""
-        todo = (
-            f"<br><span class=muted>{with_code(step.hint or step.message)}</span>" if step.hint or step.message else ""
-        )
+        todo = f"<br><span class=muted>{with_code(step.todo)}</span>" if step.todo else ""
         items.append(
-            f'<li><strong style="color:var(--pass)">+{step.points:.1f}</strong> {_place_link(step)}{where}{todo}</li>'
+            f'<li><strong style="color:var(--pass)">+{step.points:.1f}</strong> {_place_link(step, git)}{where}{todo}'
+            "</li>"
         )
     return (
         f'<ol style="padding-left:1.2rem;margin:0">{"".join(items)}</ol>' if items else "<p>Every gate is in place.</p>"
@@ -235,7 +234,7 @@ def _overview(analysis: Analysis) -> str:
         '<div class="wrap grid two">'
         f'<div class="card">{breakdowns}'
         f'<p class="muted" style="font-size:.85rem;margin-bottom:0">{SCORE_EXPLAINED}</p>{_glossary()}</div>'
-        f'<div class="card"><h3>Next steps</h3>{_top_steps(scored)}'
+        f'<div class="card"><h3>Next steps</h3>{_top_steps(scored, analysis.git)}'
         '<p style="margin-bottom:0"><a href="#next">All next steps →</a></p></div>'
         "</div>"
     )
@@ -392,8 +391,12 @@ def _check_link(name: str) -> str:
     return f'<a href="#{check_id(name)}">{e(name)}</a>'
 
 
-def _place_link(slot: NextStep) -> str:
-    """A slot's check, linked to its place's row in the check's result."""
+def _place_link(slot: NextStep, git: Git) -> str:
+    """A slot's check, linked to its place's row in the check's result; an unread item linked to its file on the web
+    when possible."""
+    if slot.unread:
+        url = file_url(git, slot.where)
+        return f'<a href="{e(url)}">{e(slot.gate)}</a>' if url else e(slot.gate)
     return f'<a href="#{place_id(slot.check, slot.ecosystem, slot.unit)}"><code>{e(slot.check)}</code></a>'
 
 
@@ -531,10 +534,9 @@ def _check_links(scored: Score | None, check: str) -> str:
     """Links to where else the report speaks of a check (upstream #551 N4): its next steps and their worth, the first
     cause it loses points to, and its page on the site."""
     links = []
-    steps = [step for step in scored.next_steps if step.check == check] if scored else []
-    if steps:
-        worth = sum(step.points for step in steps)
-        links += [f"Worth +{worth:.1f}", f'<a href="#{steps[0].id}">in Next steps ↑</a>']
+    steps = scored.steps_for(check) if scored else ()
+    if scored and steps:
+        links += [f"Worth +{scored.worth(check):.1f}", f'<a href="#{steps[0].id}">in Next steps ↑</a>']
     losses = scored.losses() if scored else ()
     cause = next((each.cause for each in losses if any(lost.check == check for lost in each.slots)), None)
     if cause is not None:
@@ -663,16 +665,26 @@ def steps_table(steps: Sequence[Slot], gate: Callable[[Slot], str]) -> str:
     rows = (
         (
             f'<strong class="plus">+{float(str(step["points"])):.1f}</strong>',
-            gate(step),
-            e(_slot_where(step) or "the whole project"),
+            gate(step) if step["check"] else e(UNREAD_GATE),
+            e(_step_where(step) or "the whole project"),
             pill(Status(str(step["status"]))),
             with_code(str(step.get("message") or ""))
             + (f'<br><span class="muted">{with_code(str(step["hint"]))}</span>' if step.get("hint") else ""),
         )
         for step in steps
     )
-    ids = [step_id(str(step["check"]), str(step["ecosystem"]), str(step["unit"])) for step in steps]
+    ids = [
+        str(step.get("id") or step_id(str(step["check"]), str(step["ecosystem"]), str(step["unit"]))) for step in steps
+    ]
     return table(("Points", "Gate", "Where", "Now", "What was found"), rows, "Next steps", ids)
+
+
+def _step_where(step: Slot) -> str:
+    """A step's place, or its unread item's file and line."""
+    unread = step.get("unread")
+    if isinstance(unread, Mapping):
+        return Detail(str(unread["text"]), file=unread["file"], line=unread["line"]).where
+    return _slot_where(step)
 
 
 def _in_report(slot: Slot) -> str:

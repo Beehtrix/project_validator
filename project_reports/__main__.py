@@ -23,7 +23,7 @@ from project_reports.evaluation import evaluate, failed, fetch, remote_head, wri
 from project_reports.history import changed_since, record
 from project_reports.rules import Repository, changed, duplicates, github_repository, problems, token
 from project_validator.losses import in_points
-from project_validator.score import SCORE_VERSION, where
+from project_validator.score import SCORE_VERSION, UNREAD_GATE, where
 
 PREVIEW_MARKER = "<!-- project-reports-preview -->"
 PREVIEW_STEPS = 5
@@ -96,8 +96,9 @@ def _preview_lines(entry: Entry, found: list[str], result: dict[str, object] | N
     if isinstance(steps, list) and steps:
         lines += ["Next steps that would raise it most:", ""]
         for step in steps[:PREVIEW_STEPS]:
-            place = where(step["ecosystem"], step["unit"])
-            lines.append(f"- `{step['check']}`{f' ({place})' if place else ''}: +{float(step['points']):.1f} points")
+            place = where(step["ecosystem"], step["unit"]) if step["check"] else step["message"]
+            name = f"`{step['check']}`" if step["check"] else UNREAD_GATE
+            lines.append(f"- {name}{f' ({place})' if place else ''}: +{float(step['points']):.1f} points")
         lines.append("")
     return lines
 
