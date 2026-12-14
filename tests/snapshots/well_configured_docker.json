@@ -230,6 +230,13 @@
               ]
             },
             "known": {
+              "Docker build checks": {
+                "can": {
+                  "checks": "docker build --check ."
+                },
+                "needs_definition": false,
+                "required": false
+              },
               "KICS": {
                 "can": {
                   "checks": "kics scan -p ."
@@ -286,7 +293,32 @@
     "top-level-guard": [],
     "type-checking": [],
     "vcs-ignore": [],
-    "warnings-as-errors": [],
+    "warnings-as-errors": [
+      {
+        "auxiliary": {},
+        "language": "Dockerfile",
+        "units": [
+          {
+            "answer": "yes",
+            "compilers": [
+              {
+                "compiler": null,
+                "found": {
+                  "hadolint or docker build --check, failing on any finding": [
+                    "CI (.github/workflows/ci.yml)"
+                  ]
+                },
+                "missing": []
+              }
+            ],
+            "language": "Dockerfile",
+            "practice": "warnings-as-errors",
+            "unit": ".",
+            "unknowns": []
+          }
+        ]
+      }
+    ],
     "wellformed": [
       {
         "auxiliary": {},
@@ -294,7 +326,9 @@
         "units": [
           {
             "answer": "yes",
-            "checked_by": [],
+            "checked_by": [
+              "hadolint"
+            ],
             "language": "Dockerfile",
             "parsed": [
               "Dockerfile"
@@ -401,7 +435,7 @@
     },
     "data-wellformed": {
       "details": [],
-      "message": "Data: 5 YAML files parse, and CI checks them with check-jsonschema; Docker: 1 Dockerfile file parses",
+      "message": "Data: 5 YAML files parse, and CI checks them with check-jsonschema; Docker: 1 Dockerfile file parses, and CI checks them with hadolint",
       "status": "PASS"
     },
     "dependency-audit": {
@@ -556,8 +590,8 @@
     },
     "warnings-as-errors": {
       "details": [],
-      "message": "not applicable to a project of no recognised language",
-      "status": "SKIP"
+      "message": "warnings are treated as errors with hadolint or docker build --check, failing on any finding",
+      "status": "PASS"
     }
   }
 }

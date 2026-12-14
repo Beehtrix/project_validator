@@ -8,12 +8,20 @@ A format: Dockerfiles, by name (`Dockerfile`, `Containerfile`, `Dockerfile.<stag
 ## `data-wellformed`
 
 Every Dockerfile parses as BuildKit reads it: known instructions with arguments, and `FROM` first after any `ARG`. A
-template (`Dockerfile.template`, or `{{ if ... }}` blocks) is noted, not failed.
+template (`Dockerfile.template`, or `{{ if ... }}` blocks) is noted, not failed. CI must parse each one: hadolint,
+`docker build --check`, or a build (`docker build`, `docker buildx build`, `podman build`, `buildah build`); a
+Dockerfile nothing in CI parses fails, as JSON and YAML do.
 
 ## `static-analysis`
 
-hadolint (or `hadolint/hadolint-action`; `.hadolint.yaml`), checkov, `trivy config` (or `trivy fs` with
-misconfigurations in `--scanners`) or KICS.
+hadolint (or `hadolint/hadolint-action`; `.hadolint.yaml`), Docker's build checks (`docker build --check`, or
+`--call=check`), checkov, `trivy config` (or `trivy fs` with misconfigurations in `--scanners`) or KICS.
+
+## `warnings-as-errors`
+
+The linter fails on any finding: hadolint does unless given a `--failure-threshold` above `info` (the action's
+`failure-threshold`), which warns; `none`, `ignore` or `--no-fail` fail nothing. `docker build --check` fails on any
+finding.
 
 ## `security-scanning`
 

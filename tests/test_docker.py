@@ -8,11 +8,13 @@ from project_validator.checks.data_wellformed import data_wellformed
 from project_validator.checks.dependency_audit import dependency_audit
 from project_validator.checks.security_scanning import security_scanning
 from project_validator.checks.static_analysis import static_analysis
+from project_validator.checks.warnings_as_errors import warnings_as_errors
 from project_validator.core import Result, Status
 from project_validator.ecosystems import claim_conflicts
 from project_validator.ecosystems.docker import DOCKER
 from project_validator.ecosystems.docker.dockerfile import DOCKERFILE_PARSER, Flag, Heredoc, Instruction, instructions
 from project_validator.ecosystems.model import Ecosystem
+from project_validator.facts.tools import ABOVE_THRESHOLD
 from project_validator.facts.wellformed import ParseError
 from project_validator.parsing import Span
 from tests.support import (
@@ -175,8 +177,21 @@ class ParserTests(unittest.TestCase):
 
 
 class DockerTests(LayoutTestCase, layout=LAYOUT):
-    def test_every_dockerfile_must_parse(self) -> None:
-        self.assertEqual(self._run(data_wellformed, {}), Result.passed("1 Dockerfile file parses"))
+    def test_every_dockerfile_must_parse_and_ci_must_parse_it(self) -> None:
+        unchecked = self._run(data_wellformed, {})
+        self.assertEqual(unchecked.status, Status.FAIL)
+        self.assertEqual(unchecked.message, "1 Dockerfile file parses today, but nothing in CI checks it")
+        self.assertIn("check them in CI: hadolint, docker build --check, or build the image", unchecked.details)
+        for line, by in (
+            ("hadolint Dockerfile", "checks them with hadolint"),
+            ("docker build .", "reads them with docker"),
+            ("docker buildx build -t app .", "reads them with docker"),
+            ("podman build .", "reads them with podman"),
+        ):
+            with self.subTest(line=line):
+                self.assertIn(
+                    f"Docker: 1 Dockerfile file parses, and CI {by}", self._run(data_wellformed, ci(line)).message
+                )
         result = self._run(data_wellformed, {"Dockerfile": "RUN apk add curl\nFROM alpine\n"})
         self.assertEqual(result.status, Status.FAIL)
         self.assertIn("Dockerfile:1:1: the first instruction is RUN, not FROM", result.details)
@@ -192,11 +207,50 @@ class DockerTests(LayoutTestCase, layout=LAYOUT):
                 )
         configured = {".hadolint.yaml": "ignored: [DL3018]\n", **ci("hadolint Dockerfile")}
         self.assertEqual(self._run(static_analysis, configured), Result.passed("hadolint (.hadolint.yaml) runs"))
-        named = {"ci/hadolint.yaml": "ignored: []\n", **ci("hadolint --config ci/hadolint.yaml Dockerfile")}
-        self.assertEqual(self._run(static_analysis, named), Result.passed("hadolint (ci/hadolint.yaml) runs"))
+        for line in ("hadolint --config ci/hadolint.yaml Dockerfile", "hadolint -c ci/hadolint.yaml Dockerfile"):
+            with self.subTest(line=line):
+                named = {"ci/hadolint.yaml": "ignored: []\n", **ci(line)}
+                self.assertEqual(self._run(static_analysis, named), Result.passed("hadolint (ci/hadolint.yaml) runs"))
+        # Another program's `--config` is not hadolint's.
+        other = {"ci/hadolint.yaml": "", **ci("yamllint --config ci/hadolint.yaml .", "hadolint Dockerfile")}
+        self.assertEqual(self._run(static_analysis, other), Result.passed("hadolint runs"))
         by_action = {"ci/hadolint.yaml": "", **github_action("hadolint/hadolint-action@v3", config="ci/hadolint.yaml")}
         self.assertEqual(self._run(static_analysis, by_action), Result.passed("hadolint (ci/hadolint.yaml) runs"))
         self.assertEqual(self._run(static_analysis, ci("docker build .")).status, Status.FAIL)
+
+    def test_docker_build_checks_analyse(self) -> None:
+        for line in ("docker build --check .", "docker buildx build --call=check .", "docker build --call check ."):
+            with self.subTest(line=line):
+                self.assertEqual(self._run(static_analysis, ci(line)), Result.passed("Docker build checks runs"))
+        self.assertEqual(self._run(static_analysis, ci("docker build --call outline .")).status, Status.FAIL)
+
+    def test_the_linter_must_fail_on_any_finding(self) -> None:
+        for files in (
+            ci("hadolint Dockerfile"),
+            ci("hadolint --failure-threshold style Dockerfile"),
+            ci("hadolint -t none --failure-threshold INFO Dockerfile"),
+            ci("docker build --check ."),
+            github_action("hadolint/hadolint-action@v3"),
+            github_action("hadolint/hadolint-action@v3", **{"failure-threshold": "info"}),
+        ):
+            with self.subTest(files=files):
+                self.assertEqual(self._run(warnings_as_errors, files).status, Status.PASS)
+        for files in (
+            ci("hadolint -t warning Dockerfile"),
+            github_action("hadolint/hadolint-action@v3", **{"failure-threshold": "error"}),
+        ):
+            with self.subTest(files=files):
+                result = self._run(warnings_as_errors, files)
+                self.assertEqual(result.status, Status.WARN, result)
+                self.assertIn(ABOVE_THRESHOLD, " ".join((result.message, *result.details)))
+        for files in (
+            {},
+            ci("hadolint --failure-threshold none Dockerfile"),
+            ci("hadolint --no-fail Dockerfile"),
+            github_action("hadolint/hadolint-action@v3", **{"no-fail": "true"}),
+        ):
+            with self.subTest(files=files):
+                self.assertEqual(self._run(warnings_as_errors, files).status, Status.FAIL)
 
     def test_the_misconfiguration_scanners_analyse_and_scan(self) -> None:
         for files in (

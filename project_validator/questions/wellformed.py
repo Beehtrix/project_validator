@@ -83,6 +83,7 @@ _PARSERS = {
     "YAML": ("check-yaml", "yamllint", "check-jsonschema", "yq"),
     "TOML": ("check-toml", "taplo", "tombi"),
     "XML": ("check-xml", "xmllint"),
+    "Dockerfile": ("hadolint",),
 }
 _WITH_WORD = {"prettier": ("--check", "-c", "--list-different"), "biome": ("check", "ci", "format", "lint")}
 _PRETTIER_FORMATS = frozenset({"JSON", "YAML"})

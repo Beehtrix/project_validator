@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 
 from project_validator.ecosystems.docker import DOCKERFILE_ONLY
 from project_validator.ecosystems.docker.dockerfile import instructions
-from project_validator.facts import Command, Fact, Origin, resolved
+from project_validator.facts import Command, Fact, Facts, Origin, resolved
 from project_validator.facts.analysis import analysed, analyzer
-from project_validator.facts.arguments import option_values, program
+from project_validator.facts.arguments import has_option, option_values, program, starts_with
 from project_validator.facts.audit import audited, auditor
 from project_validator.facts.expansion import Action
 from project_validator.facts.security import scanned, scanner
 from project_validator.facts.settings import SettingsReader
-from project_validator.facts.tools import combined, defined_by, starts, when
+from project_validator.facts.tools import ABOVE_THRESHOLD, Run, combined, defined_by, starts, when
 from project_validator.facts.updates import DOCKERFILE_IMAGES, Reused, versioned_image
 from project_validator.tools.misconfiguration import misconfiguration_scanners
 
@@ -28,29 +28,67 @@ def _hadolint_configuration(command: Command) -> list[str]:
 HADOLINT_SETTINGS = SettingsReader(
     name="hadolint", files=(".hadolint.yaml", ".hadolint.yml"), named_by=_hadolint_configuration
 )
-_HADOLINT_RUNS = starts(("hadolint",))
+# hadolint's `--failure-threshold`: it fails on findings of this severity and above (`info` by default, `style` below
+# it). `warning` and `error` let findings through; `none` and `ignore` never fail.
+_EVERY_FINDING = frozenset({"style", "info"})
+_NEVER = frozenset({"none", "ignore"})
+
+
+def _hadolint(command: Command, _facts: Facts, found: Callable[..., Run]) -> Run | None:
+    """A hadolint run, weaker when its failure threshold lets findings through."""
+    argv = resolved(command)
+    if starts_with(argv, ("hadolint",)) is None:
+        return None
+    given = option_values(argv, "--failure-threshold", "-t")
+    threshold = given[-1].lower() if given else "info"
+    if threshold in _NEVER:
+        return found(advisory=f"it never fails: --failure-threshold {threshold}")
+    return found(advisory="" if threshold in _EVERY_FINDING else ABOVE_THRESHOLD)
+
+
 # hadolint's rules include security ones (non-root USER, pinned versions), so it is also a scanner.
 HADOLINT = combined(
     analyzer(
         name="hadolint",
         languages=DOCKERFILE_ONLY,
         how="hadolint Dockerfile (or hadolint/hadolint-action)",
-        analyses=when(_HADOLINT_RUNS, analysed),
+        analyses=lambda command, facts: _hadolint(command, facts, analysed),
         rules=defined_by(files=(HADOLINT_SETTINGS.name,)),
     ),
     scanner(
         name="hadolint",
         languages=DOCKERFILE_ONLY,
         how="hadolint Dockerfile (its security rules: a non-root USER, pinned versions)",
-        scans=when(_HADOLINT_RUNS, scanned),
+        scans=lambda command, facts: _hadolint(command, facts, scanned),
     ),
+)
+# Docker's build checks: `docker build --check` (`--call=check`) lints the Dockerfile without building it, and exits
+# non-zero on any finding.
+_BUILDS = (("docker", "build"), ("docker", "buildx", "build"), ("docker", "image", "build"))
+
+
+def _checks(command: Command) -> bool:
+    argv = resolved(command)
+    return starts_with(argv, *_BUILDS) is not None and (
+        has_option(argv, "--check") or "check" in option_values(argv, "--call")
+    )
+
+
+DOCKER_BUILD_CHECKS = analyzer(
+    name="Docker build checks",
+    languages=DOCKERFILE_ONLY,
+    how="docker build --check .",
+    analyses=when(_checks, analysed),
 )
 
 
 def _hadolint_action(inputs: Mapping[str, str]) -> tuple[tuple[str, ...], ...]:
-    """`hadolint/hadolint-action` lints its `dockerfile` input (Dockerfile by default) with its `config`."""
+    """`hadolint/hadolint-action` lints its `dockerfile` input (Dockerfile by default) with its `config`, failing on
+    its `failure-threshold` (unless `no-fail`)."""
     configuration = ("--config", inputs["config"]) if inputs.get("config") else ()
-    return (("hadolint", *configuration, inputs.get("dockerfile", "Dockerfile")),)
+    threshold = ("--failure-threshold", inputs["failure-threshold"]) if inputs.get("failure-threshold") else ()
+    never = ("--no-fail",) if inputs.get("no-fail") == "true" else ()
+    return (("hadolint", *configuration, *threshold, *never, inputs.get("dockerfile", "Dockerfile")),)
 
 
 HADOLINT_ACTION = Action(name="hadolint/hadolint-action", runs=_hadolint_action)
