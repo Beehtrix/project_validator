@@ -178,7 +178,11 @@ def judge_build_types(answer: PlatformAnswer, *, allow_unknown: bool) -> Result:
     if shortfalls:
         message = f"{len(shortfalls)} of {len(answer.platforms)} {combinations} do not {REQUIREMENT}"
         return Result.failed(message, *notes, *shortfalls, each)
-    built = f"all {len(answer.platforms)} {combinations} {REQUIREMENT}"
+    return _built(f"all {len(answer.platforms)} {combinations} {REQUIREMENT}", sanitized, notes)
+
+
+def _built(built: str, sanitized: dict[str, set[str]], notes: tuple[str, ...]) -> Result:
+    """Every platform builds Debug and Release: a warning when a sanitizer runs in one of them only, else a pass."""
     if one_sided := _one_sided(sanitized):
         return Result.warned(
             f"{built}, but {'; '.join(one_sided)}",

@@ -62,21 +62,28 @@ def _value(name: str, build: Build, definitions: Mapping[str, str], facts: Facts
     settings = [
         setting for setting in facts.of(BuildSetting) if setting.build_system == "CMake" and setting.name == name
     ]
-    made = [setting for setting in settings if not setting.default]
-    defaults = [setting for setting in settings if setting.default]
-    for found in (made, None, defaults):
-        if found is None:
-            if name in definitions:
-                return constant(definitions[name])
-            continue
-        values = {
-            constant(setting.value)
-            for setting in found
-            if _applies(setting, build) and _holds(setting, build, definitions, facts, seen)
-        }
-        if values:
-            return values.pop() if len(values) == 1 else None
-    return None
+    # A setting the build files make wins over a `-D`, which wins over a default (`option()`, a cache default).
+    if made := _values([setting for setting in settings if not setting.default], build, definitions, facts, seen):
+        return _one(made)
+    if name in definitions:
+        return constant(definitions[name])
+    return _one(_values([setting for setting in settings if setting.default], build, definitions, facts, seen))
+
+
+def _values(
+    settings: list[BuildSetting], build: Build, definitions: Mapping[str, str], facts: Facts, seen: frozenset[str]
+) -> set[bool | None]:
+    """The values `settings` give where they apply in `build`."""
+    return {
+        constant(setting.value)
+        for setting in settings
+        if _applies(setting, build) and _holds(setting, build, definitions, facts, seen)
+    }
+
+
+def _one(values: set[bool | None]) -> bool | None:
+    """The value all agree on; None when they disagree or there is none."""
+    return values.pop() if len(values) == 1 else None
 
 
 def _applies(setting: BuildSetting, build: Build) -> bool:
