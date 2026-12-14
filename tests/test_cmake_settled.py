@@ -72,6 +72,11 @@ class SettledTests(unittest.TestCase):
         self.assertIs(settled("ASAN", LINUX, {}, facts), True)
         self.assertIs(settled("ASAN", WINDOWS, {}, facts), False)
 
+    def test_a_set_value_s_switch_is_settled_by_the_definitions(self) -> None:
+        facts = Facts([_setting("X", "ON", default=False, requires=frozenset({"M"}))])
+        self.assertIs(settled("X", LINUX, {"M": "ON"}, facts), True)
+        self.assertIsNone(settled("X", LINUX, {"M": "OFF"}, facts))
+
     def test_a_compiler_or_platform_the_dimensions_do_not_name_is_other(self) -> None:
         facts = Facts([_setting("A", "ON", compilers=frozenset({"other"}), platforms=frozenset({"other"}))])
         self.assertIs(settled("A", Build(compiler="nvcc", platform="haiku"), {}, facts), True)

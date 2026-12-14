@@ -9,6 +9,10 @@ from project_validator.core import Result, Status
 from project_validator.ecosystems import C_FAMILY
 from project_validator.ecosystems.python import PYTHON
 from project_validator.ecosystems.rust import RUST
+from project_validator.facts import Facts, Origin
+from project_validator.facts.axes import ToolchainAxis
+from project_validator.facts.jobs import Job
+from project_validator.questions.platforms import _placed
 from tests.support import (
     BARE_PROJECT,
     GITHUB_WORKFLOW,
@@ -221,3 +225,18 @@ class PlatformQuestionTests(unittest.TestCase):
         from project_validator.questions.platforms import platform_answer
 
         self.assertIsNone(platform_answer("Klingon", Facts(())))
+
+
+class PlacedTests(unittest.TestCase):
+    """Where `questions.platforms` places jobs: by OS and toolchain, apart from those naming none or of unknown OS."""
+
+    def test_jobs_are_placed_or_set_apart(self) -> None:
+        def job(name: str, os: str) -> Job:
+            return Job(origin=Origin(path="ci.yml"), job=name, name=name, os=os, compilers=frozenset())
+
+        axis = ToolchainAxis(
+            languages=frozenset({"X"}), noun="X version", of_job=lambda found: frozenset({"1"} - {found.name[:1]})
+        )
+        jobs = (job("1-bare", "macos"), job("a", "linux"), job("b", "unknown"), job("c", "unknown"))
+        found, unversioned, unplaced = _placed(jobs, axis, Facts())
+        self.assertEqual((dict(found), unversioned, unplaced), ({("linux", "1"): set()}, {"macos"}, 2))

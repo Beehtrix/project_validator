@@ -5,11 +5,15 @@ import unittest
 from collections.abc import Mapping
 
 from project_validator.checks.ci_build_types import ci_build_types
+from project_validator.ci import CiAnalysis
+from project_validator.ci.defunct import Defunct
 from project_validator.core import Result, Status
 from project_validator.ecosystems import C_FAMILY
 from project_validator.ecosystems.cpp import CXX
 from project_validator.ecosystems.python import PYTHON
 from project_validator.ecosystems.rust import RUST
+from project_validator.facts import Facts
+from project_validator.project_map import map_project
 from tests.support import (
     BARE_PROJECT,
     GITHUB_WORKFLOW,
@@ -17,8 +21,10 @@ from tests.support import (
     WELL_CONFIGURED_RUST,
     github_job,
     layouts_checked_as,
+    make_context,
     run_as,
     run_in_every_layout,
+    temp_project,
 )
 
 
@@ -199,6 +205,18 @@ class CiBuildTypesTests(unittest.TestCase):
                 "windows / clang could also build with ASan, as CI does elsewhere",
             ),
         )
+
+    def test_the_project_map_shows_each_job_s_sanitizers_as_judged(self) -> None:
+        matrix = {"os": ["ubuntu-latest"], "compiler": ["clang"], "build_type": ["Debug"], "maintainer": ["OFF"]}
+        files = {**_workflow(matrix, _MAINTAINER, _EXPORT), "CMakeLists.txt": _OPTIONS, "main.cpp": "int main() {}\n"}
+        with temp_project(files) as root:
+            jobs = make_context(root).structure.ci_jobs
+        self.assertEqual([sorted(map(str, job.configurations)) for job in jobs], [["Debug + ASan"]])
+
+    def test_the_project_map_names_each_defunct_configuration_s_files(self) -> None:
+        defunct = Defunct(provider="Travis CI", paths=(".travis.yml", "ci/travis.sh"))
+        found = map_project(Facts(), (), CiAnalysis(jobs=(), notes=()), (defunct,))
+        self.assertEqual(found.ci_defunct, ("Travis CI (.travis.yml, ci/travis.sh)",))
 
     def test_the_compiler_decides_an_option_s_default(self) -> None:
         """MSVC on Windows builds with ASan; Clang there does not."""
