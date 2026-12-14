@@ -406,6 +406,18 @@ lost (#558). Switched off for product code, it is one like any other.
   is outside configuration where it is not in the repository; uncached, only `sanitizers` and `fuzz-testing` reach
   is UNKNOWN.
 - Schedule-only fuzzing is after merge: WARN for `sanitizers` on both counts.
+- **Per sanitizer, not per platform:** each sanitizer asked runs on at least one OS/compiler combination; which one
+  does not matter. A toolchain that can't run a sanitizer (MSVC: no UBSan or TSan; MinGW; AVR, bare-metal) is never
+  asked for it, and a note says so.
+- **Platform-only code** (sources the build files add under a platform condition): a sanitizer its toolchain supports
+  but no run reaches is missed (reach FAIL); reached, the rest is asked only where its toolchain supports it (WARN if
+  supported and not run); no sanitizer on its toolchain: SKIP for that code, saying so. `#ifdef` blocks in shared
+  files are judged with the shared code.
+- **`ci-build-types`:** core: every OS/compiler combination builds Debug and Release. Rest: each sanitizer that runs,
+  runs in an unoptimized and in an optimized build, somewhere: each finds bugs the other misses. Optimized is read
+  from the optimization flags where the build sets them, else the build type (Release, RelWithDebInfo, MinSizeRel).
+  No sanitizer at all is `sanitizers`' FAIL alone. A job's sanitizers come from the build facts for its OS, compiler
+  and options.
 
 ### Build files
 
@@ -419,6 +431,24 @@ lost (#558). Switched off for product code, it is one like any other.
   the policy files (`dependabot.yml`, `.pre-commit-config.yaml`, `CITATION.cff`, `codecov.yml`, `vcpkg.json`,
   `CMakePresets.json`, `package.json`, `tsconfig.json`, ...). CI validates them with `check-jsonschema
   --builtin-schema` or a SchemaStore schema; the FAIL names files and command. Workflow files stay with `ci-lint`.
+
+### Dockerfiles
+
+Judged like any other code (2026-12-14):
+
+- `data-wellformed`: CI parses each Dockerfile (`docker build`, `docker build --check`, hadolint); parsing today with
+  nothing in CI is FAIL, as for JSON and YAML.
+- `static-analysis`: hadolint, `docker build --check`, checkov, `trivy config`, KICS, reaching every Dockerfile.
+  `warnings-as-errors`: the linter fails on any finding (hadolint's default; `--failure-threshold error` or
+  `--no-fail` is weaker), as for shellcheck.
+- Shell strict mode for `RUN`, which runs `/bin/sh -c`: core, the commands stop on the first failure (`set -e`, or
+  one command or an `&&` chain); rest, `pipefail` (`SHELL ["/bin/bash", "-o", "pipefail", "-c"]`).
+- Base images pinned as actions are: no tag or `:latest` FAIL, a version tag WARN, a digest PASS; and
+  `dependency-updates` asks Dependabot's or Renovate's `docker` ecosystem to cover each Dockerfile's directory.
+- `.dockerignore` is a property, as `vcs-ignore` is: missing, FAIL.
+- `tests-run`: core, CI builds the image before merge; rest, something uses it (container-structure-test, goss, or
+  the project's build and tests inside it, `devcontainers/ci`). Built only, WARN.
+- `code-formatting`: not asked; no established formatter (`dockerfmt` is too young).
 
 ### Tools the pages don't name
 
@@ -581,3 +611,8 @@ None.
   SAST, and scanners exiting 0 without an upload are report-only, FAIL (#562).
 - 2026-12-11: A setting counts where the build applies it: per target through the build's own scoping, a unit when
   every target compiling its code gets it.
+- 2026-12-14: Sanitizers are judged per sanitizer, not per platform; `ci-build-types` asks each running sanitizer
+  in an unoptimized and an optimized build (WARN); platform-only code no supported sanitizer reaches is reach FAIL
+  (#679).
+- 2026-12-14: Dockerfiles are judged like other code: parsed and linted in CI, `RUN` strict mode, pinned and updated
+  base images, `.dockerignore`, and built (core) and used (rest) before merge; no formatting check yet.
