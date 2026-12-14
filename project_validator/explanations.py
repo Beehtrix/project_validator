@@ -40,7 +40,8 @@ WHY: Mapping[str, Why] = {
     "ci-build-types": Why(
         "CI",
         "Debug and release builds exercise different code: assertions, optimisations and undefined behaviour show up "
-        "in one and not the other. Building both, with and without sanitizers, everywhere, catches what each hides.",
+        "in one and not the other, and a sanitizer sees different bugs in each. Building both everywhere, and running "
+        "each sanitizer in both somewhere, catches what each hides.",
     ),
     "ci-current": Why(
         "CI",

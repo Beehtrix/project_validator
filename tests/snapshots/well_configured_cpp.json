@@ -1630,7 +1630,7 @@
     },
     "ci-build-types": {
       "details": [],
-      "message": "all 5 OS/compiler combination(s) build Debug and Release, each with and without sanitizers",
+      "message": "all 5 OS/compiler combination(s) build Debug and Release; sanitizers run in Debug and Release builds",
       "status": "PASS"
     },
     "ci-current": {

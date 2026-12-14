@@ -91,14 +91,8 @@ class BuildTypeTests(unittest.TestCase):
         )
         with temp_project({**CXX, ".github/workflows/ci.yml": workflow}) as root:
             result = ci_build_types.run(make_context(root))
-        # Debug and Release are built; only sanitizer builds are missing.
-        self.assertEqual(
-            result.details,
-            (
-                "linux / gcc: missing Debug + sanitizers, Release + sanitizers",
-                "build Debug and Release, each with and without sanitizers, on each OS and compiler CI runs on",
-            ),
-        )
+        # Debug and Release are built; no sanitizer runs, which is for `sanitizers` to judge.
+        self.assertEqual(result, Result.passed("all 1 OS/compiler combination(s) build Debug and Release"))
 
 
 class TestRunTests(unittest.TestCase):

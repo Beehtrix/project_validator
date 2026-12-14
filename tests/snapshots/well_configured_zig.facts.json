@@ -3665,7 +3665,7 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -3691,7 +3691,9 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -3717,7 +3719,7 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -3743,7 +3745,9 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -3769,7 +3773,7 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -3795,7 +3799,9 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -3821,7 +3827,7 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -3847,7 +3853,9 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -3873,7 +3881,7 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -3899,7 +3907,9 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -3925,7 +3935,7 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -3951,7 +3961,9 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -3977,7 +3989,7 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4003,7 +4015,9 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4029,7 +4043,7 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4055,7 +4069,9 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4081,7 +4097,7 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4107,7 +4123,9 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4133,7 +4151,7 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4159,7 +4177,9 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4185,7 +4205,7 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4211,7 +4231,9 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4237,7 +4259,7 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4263,7 +4285,9 @@
       "configurations": [
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "undefined"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4289,7 +4313,7 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4315,7 +4339,7 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -6118,7 +6142,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers"
+            "Debug + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6146,7 +6170,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Release + sanitizers"
+            "Release + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6174,7 +6198,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers"
+            "Debug + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6202,7 +6226,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Release + sanitizers"
+            "Release + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6230,7 +6254,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers"
+            "Debug + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6258,7 +6282,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Release + sanitizers"
+            "Release + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6286,7 +6310,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers"
+            "Debug + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6314,7 +6338,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Release + sanitizers"
+            "Release + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6342,7 +6366,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers"
+            "Debug + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6370,7 +6394,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Release + sanitizers"
+            "Release + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6398,7 +6422,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers"
+            "Debug + UBSan"
           ],
           "ecosystems": [
             "Zig"
@@ -6426,7 +6450,7 @@
         {
           "compilers": [],
           "configurations": [
-            "Release + sanitizers"
+            "Release + UBSan"
           ],
           "ecosystems": [
             "Zig"

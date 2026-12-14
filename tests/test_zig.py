@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from project_validator.build_configurations import sanitizers_enabled
+from project_validator.build_configurations import named_sanitizers
 from project_validator.checks.ci_build_types import ci_build_types
 from project_validator.checks.code_formatting import code_formatting
 from project_validator.checks.coverage import coverage
@@ -97,9 +97,9 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(zig_build_types(command("zig fmt --check .")), frozenset())
 
     def test_zigs_sanitizer_flags_count(self) -> None:
-        self.assertTrue(sanitizers_enabled(("zig test src/main.zig -fsanitize-thread",)))
-        self.assertTrue(sanitizers_enabled(("zig test src/main.zig -fsanitize-c",)))
-        self.assertFalse(sanitizers_enabled(("zig test src/main.zig",)))
+        self.assertEqual(named_sanitizers(("zig test src/main.zig -fsanitize-thread",)), {"thread"})
+        self.assertEqual(named_sanitizers(("zig test src/main.zig -fsanitize-c",)), {"undefined"})
+        self.assertEqual(named_sanitizers(("zig test src/main.zig",)), set())
 
     def test_ci_usage(self) -> None:
         for text in ("zig build test", "zig fmt --check .", "uses: mlugg/setup-zig@v2", "zigup 0.14.1"):

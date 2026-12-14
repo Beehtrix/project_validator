@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from project_validator.checks.ci_build_types import ci_build_types
 from project_validator.core import Result, Status
 from project_validator.ecosystems import C_FAMILY
+from project_validator.ecosystems.cpp import CXX
 from project_validator.ecosystems.python import PYTHON
 from project_validator.ecosystems.rust import RUST
 from tests.support import (
@@ -21,14 +22,41 @@ from tests.support import (
 )
 
 
-def _workflow(matrix: Mapping[str, object], configure: str) -> dict[str, str]:
-    job = {"runs-on": "${{ matrix.os }}", "strategy": {"matrix": matrix}, "steps": [{"run": configure}]}
+def _workflow(matrix: Mapping[str, object], configure: str, *before: Mapping[str, object]) -> dict[str, str]:
+    steps = [*before, {"run": configure}]
+    job = {"runs-on": "${{ matrix.os }}", "strategy": {"matrix": matrix}, "steps": steps}
     return {".github/workflows/ci.yml": json.dumps({"jobs": {"build": job}})}
 
 
 def each_combination(noun: str) -> str:
     """The hint a failure gives."""
-    return f"build Debug and Release, each with and without sanitizers, on each OS and {noun} CI runs on"
+    return f"build Debug and Release on each OS and {noun} CI runs on"
+
+
+# cmake_template's options: on by default where the compiler supports them, off in packaging maintainer mode;
+# Clang and GCC on Windows have no ASan.
+_OPTIONS = """cmake_minimum_required(VERSION 3.21)
+project(p CXX)
+if(myproject_PACKAGING_MAINTAINER_MODE)
+  option(myproject_ENABLE_SANITIZER_ADDRESS "" OFF)
+elseif(WIN32 AND NOT MSVC)
+  option(myproject_ENABLE_SANITIZER_ADDRESS "" OFF)
+else()
+  option(myproject_ENABLE_SANITIZER_ADDRESS "" ON)
+endif()
+add_executable(app main.cpp)
+"""
+_PREFIX = "-D${{ env.PROJECT_NAME }}"
+# A CI file read only heuristically, whose note every result keeps.
+_HEURISTIC = {"Jenkinsfile": "// builds nothing\n"}
+_HEURISTIC_NOTE = "Jenkinsfile: Jenkins is scanned heuristically"
+_CONFIGURE = "cmake -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}"
+# cmake_template sets PROJECT_NAME from a file at run time, so CI leaves the prefix unresolved.
+_EXPORT = {"uses": "cardinalby/export-env-action@v2", "with": {"envFile": ".github/constants.env"}}
+_MAINTAINER = (
+    "cmake -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_BUILD_TYPE:STRING=${{matrix.build_type}}"
+    " -D${{ env.PROJECT_NAME }}_PACKAGING_MAINTAINER_MODE:BOOL=${{matrix.maintainer}}"
+)
 
 
 class CiBuildTypesTests(unittest.TestCase):
@@ -41,18 +69,55 @@ class CiBuildTypesTests(unittest.TestCase):
         self.assertNotIn("Python", ci_build_types.languages)
 
     def test_fails_without_ci(self) -> None:
-        self.assertEqual(self._run(BARE_PROJECT).status, Status.FAIL)
+        self.assertEqual(
+            self._run(BARE_PROJECT),
+            Result.failed("no CI configuration found", "add a CI configuration that builds Debug and Release"),
+        )
 
     def test_fails_without_a_known_platform(self) -> None:
-        result = self._run({".github/workflows/ci.yml": "jobs: {}\n"})
+        result = self._run({".github/workflows/ci.yml": "jobs: {}\n", **_HEURISTIC})
         self.assertEqual(result.message, "no OS/compiler combination found in what CI runs")
+        self.assertEqual(
+            result.details,
+            (
+                "name the OS and the compiler of each CI job, and build Debug and Release on each OS and compiler CI "
+                "runs on",
+                _HEURISTIC_NOTE,
+            ),
+        )
 
-    def test_passes_with_debug_and_release_with_and_without_sanitizers_everywhere(self) -> None:
+    def test_notes_on_ci_read_heuristically_stay_with_every_result(self) -> None:
+        both = {"os": ["ubuntu-latest"], "build_type": ["Debug", "Release"]}
+        for matrix, status in ((both, Status.PASS), ({"os": ["ubuntu-latest"], "build_type": ["Debug"]}, Status.FAIL)):
+            with self.subTest(status=status):
+                result = self._run({**_workflow(matrix, _CONFIGURE), **_HEURISTIC})
+                self.assertEqual(result.status, status)
+                self.assertEqual(result.details[0], _HEURISTIC_NOTE)
+
+    def test_names_each_combination_that_could_run_a_sanitizer_ci_runs_elsewhere(self) -> None:
+        matrix = {
+            "os": ["ubuntu-latest", "windows-latest"],
+            "build_type": ["Debug", "Release"],
+            "compiler": ["clang"],
+        }
+        flags = "${{ matrix.os == 'ubuntu-latest' && '-fsanitize=address,undefined' || '' }}"
+        configure = f'{_CONFIGURE} -DCMAKE_CXX_COMPILER=${{{{ matrix.compiler }}}} -DCMAKE_CXX_FLAGS="{flags}"'
+        result = run_as(self, ci_build_types, _workflow(matrix, configure), CXX)
+        self.assertEqual(
+            result,
+            Result.passed(
+                "all 2 OS/compiler combination(s) build Debug and Release; ASan and UBSan each run in Debug and "
+                "Release builds",
+                "windows / clang could also build with ASan, UBSan, as CI does elsewhere",
+            ),
+        )
+
+    def test_passes_with_debug_and_release_everywhere_and_sanitizers_in_both(self) -> None:
         result = self._run(WELL_CONFIGURED)
         self.assertEqual(result.status, Status.PASS, result.details)
         self.assertEqual(
             result.message,
-            "all 5 OS/compiler combination(s) build Debug and Release, each with and without sanitizers",
+            "all 5 OS/compiler combination(s) build Debug and Release; sanitizers run in Debug and Release builds",
         )
 
     def test_fails_when_build_type_is_never_specified(self) -> None:
@@ -67,53 +132,146 @@ class CiBuildTypesTests(unittest.TestCase):
             _workflow(matrix, "cmake -DCMAKE_BUILD_TYPE=Release -DENABLE_SANITIZERS=${{ matrix.sanitize }}")
         )
         self.assertEqual(result.status, Status.FAIL)
-        self.assertIn("linux / gcc: missing Debug, Debug + sanitizers", result.details)
+        self.assertEqual(result.details, ("linux / gcc: missing Debug", each_combination("compiler")))
 
-    def test_fails_when_sanitizers_are_never_enabled(self) -> None:
+    def test_no_sanitizer_is_left_to_the_sanitizers_check(self) -> None:
         matrix = {"os": ["ubuntu-latest"], "build_type": ["Debug", "Release"]}
         result = self._run(_workflow(matrix, "cmake -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}"))
-        self.assertEqual(result.status, Status.FAIL)
-        self.assertIn("linux / gcc: missing Debug + sanitizers, Release + sanitizers", result.details)
+        self.assertEqual(result, Result.passed("all 1 OS/compiler combination(s) build Debug and Release"))
 
-    def test_every_combination_needs_all_four_builds(self) -> None:
+    def test_warns_when_a_sanitizer_runs_in_one_build_type_only(self) -> None:
+        matrix = {
+            "os": ["ubuntu-latest"],
+            "build_type": ["Debug", "Release"],
+            "flags": ["-fsanitize=address,undefined", "-fsanitize=undefined"],
+            "exclude": [{"build_type": "Release", "flags": "-fsanitize=address,undefined"}],
+        }
+        configure = 'cmake -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"'
+        result = self._run(_workflow(matrix, configure))
+        self.assertEqual(
+            result,
+            Result.warned(
+                "all 1 OS/compiler combination(s) build Debug and Release, but ASan runs only in Debug builds",
+                "run each sanitizer in a Debug and in a Release build: optimization changes which bugs it can see",
+                held="rest",
+            ),
+        )
+
+    def test_warns_naming_each_one_sided_sanitizer_and_keeps_the_notes(self) -> None:
+        matrix = {"os": ["ubuntu-latest"], "build_type": ["Debug", "Release"]}
+        flags = "${{ matrix.build_type == 'Debug' && '-fsanitize=address,undefined' || '' }}"
+        result = self._run({**_workflow(matrix, f'{_CONFIGURE} -DCMAKE_CXX_FLAGS="{flags}"'), **_HEURISTIC})
+        self.assertEqual(
+            result.message,
+            "all 1 OS/compiler combination(s) build Debug and Release, but ASan runs only in Debug builds; UBSan runs "
+            "only in Debug builds",
+        )
+        self.assertEqual(result.details[0], _HEURISTIC_NOTE)
+
+    def test_every_combination_needs_both_build_types(self) -> None:
         matrix = {
             "os": ["ubuntu-latest"],
             "compiler": ["gcc", "clang"],
             "build_type": ["Debug", "Release"],
-            "sanitize": ["ON", "OFF"],
-            "exclude": [{"compiler": "clang", "sanitize": "ON"}],
+            "exclude": [{"compiler": "clang", "build_type": "Debug"}],
         }
-        configure = (
-            "cmake -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}"
-            " -DENABLE_SANITIZERS=${{ matrix.sanitize }}"
-        )
+        configure = "cmake -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}"
         result = self._run(_workflow(matrix, configure))
         self.assertEqual(result.status, Status.FAIL)
         self.assertIn("1 of 2 OS/compiler combination(s)", result.message)
+        self.assertEqual(result.details, ("linux / clang: missing Debug", each_combination("compiler")))
+
+    def test_sanitizers_come_from_the_build_files_options_where_ci_builds(self) -> None:
+        """cmake_template: ASan is on unless maintainer mode, and never with Clang on Windows, whose job gets a note
+        that its compiler could run it."""
+        matrix = {
+            "os": ["ubuntu-latest", "windows-latest"],
+            "compiler": ["clang"],
+            "build_type": ["Release", "Debug"],
+            "maintainer": ["ON", "OFF"],
+        }
+        files = {**_workflow(matrix, _MAINTAINER, _EXPORT), "CMakeLists.txt": _OPTIONS, "main.cpp": "int main() {}\n"}
+        result = run_as(self, ci_build_types, files, CXX)
         self.assertEqual(
-            result.details,
-            ("linux / clang: missing Debug + sanitizers, Release + sanitizers", each_combination("compiler")),
+            result,
+            Result.passed(
+                "all 2 OS/compiler combination(s) build Debug and Release; ASan runs in Debug and Release builds",
+                "windows / clang could also build with ASan, as CI does elsewhere",
+            ),
         )
 
-    def test_cmake_template_maintainer_mode_toggles_sanitizers(self) -> None:
-        matrix = {"os": ["ubuntu-latest"], "build_type": ["Release", "Debug"], "maintainer": ["ON", "OFF"]}
-        configure = (
-            "cmake -DCMAKE_BUILD_TYPE:STRING=${{matrix.build_type}}"
-            " -D${{ env.PROJECT_NAME }}_PACKAGING_MAINTAINER_MODE:BOOL=${{matrix.maintainer}}"
+    def test_the_compiler_decides_an_option_s_default(self) -> None:
+        """MSVC on Windows builds with ASan; Clang there does not."""
+        matrix = {
+            "os": ["windows-latest"],
+            "compiler": ["msvc", "clang"],
+            "build_type": ["Release", "Debug"],
+            "maintainer": ["OFF"],
+        }
+        files = {**_workflow(matrix, _MAINTAINER, _EXPORT), "CMakeLists.txt": _OPTIONS, "main.cpp": "int main() {}\n"}
+        result = run_as(self, ci_build_types, files, CXX)
+        self.assertEqual(result.details, ("windows / clang could also build with ASan, as CI does elsewhere",))
+
+    def test_each_job_is_configured_by_its_own_definitions(self) -> None:
+        jobs = {
+            name: {
+                "runs-on": runner,
+                "strategy": {"matrix": {"build_type": ["Debug", "Release"]}},
+                "steps": [
+                    _EXPORT,
+                    {"run": f"{_CONFIGURE} {_PREFIX}_PACKAGING_MAINTAINER_MODE={mode}"},
+                ],
+            }
+            for name, runner, mode in (("packaged", "ubuntu-latest", "ON"), ("checked", "macos-latest", "OFF"))
+        }
+        files = {
+            ".github/workflows/ci.yml": json.dumps({"jobs": jobs}),
+            "CMakeLists.txt": _OPTIONS,
+            "main.cpp": "int main() {}\n",
+        }
+        result = run_as(self, ci_build_types, files, CXX)
+        self.assertEqual(result.status, Status.PASS)
+        self.assertIn("linux / gcc could also build with ASan, as CI does elsewhere", result.details)
+
+    def test_an_option_on_in_debug_builds_only_warns(self) -> None:
+        options = (
+            "cmake_minimum_required(VERSION 3.21)\nproject(p CXX)\n"
+            'if(CMAKE_BUILD_TYPE STREQUAL "Debug")\n  option(p_ENABLE_SANITIZER_ADDRESS "" ON)\n'
+            'else()\n  option(p_ENABLE_SANITIZER_ADDRESS "" OFF)\nendif()\nadd_executable(app main.cpp)\n'
         )
-        self.assertEqual(self._run(_workflow(matrix, configure)).status, Status.PASS)
+        matrix = {"os": ["ubuntu-latest"], "build_type": ["Release", "Debug"]}
+        files = {
+            **_workflow(matrix, "cmake -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}"),
+            "CMakeLists.txt": options,
+            "main.cpp": "int main() {}\n",
+        }
+        result = run_as(self, ci_build_types, files, CXX)
+        self.assertEqual(result.status, Status.WARN)
+        self.assertIn("ASan runs only in Debug builds", result.message)
+
+    def test_a_prefix_ci_leaves_unresolved_matches_the_one_option_it_can_be(self) -> None:
+        """Maintainer mode on everywhere: no sanitizer, read through the `${{ env.PROJECT_NAME }}` prefix."""
+        matrix = {
+            "os": ["ubuntu-latest"],
+            "compiler": ["gcc"],
+            "build_type": ["Release", "Debug"],
+            "maintainer": ["ON"],
+        }
+        files = {**_workflow(matrix, _MAINTAINER, _EXPORT), "CMakeLists.txt": _OPTIONS, "main.cpp": "int main() {}\n"}
+        result = run_as(self, ci_build_types, files, CXX)
+        self.assertEqual(result, Result.passed("all 1 OS/compiler combination(s) build Debug and Release"))
 
 
 class RustCiBuildTypesTests(unittest.TestCase):
     def _run(self, files: dict[str, str]) -> Result:
         return run_as(self, ci_build_types, files, RUST)
 
-    def test_passes_with_debug_and_release_with_and_without_sanitizers_everywhere(self) -> None:
+    def test_passes_with_debug_and_release_everywhere_and_sanitizers_in_both(self) -> None:
         result = self._run(dict(WELL_CONFIGURED_RUST))
         self.assertEqual(
             result,
             Result.passed(
-                "all 6 OS/Rust toolchain combination(s) build Debug and Release, each with and without sanitizers"
+                "all 6 OS/Rust toolchain combination(s) build Debug and Release; ASan runs in Debug and Release builds"
             ),
         )
 
@@ -128,7 +286,7 @@ class RustCiBuildTypesTests(unittest.TestCase):
         self.assertEqual(
             result.details,
             (
-                "linux / stable: missing Debug, Debug + sanitizers, Release + sanitizers",
+                "linux / stable: missing Debug",
                 each_combination("Rust toolchain"),
             ),
         )

@@ -1225,9 +1225,9 @@
                 "Rust toolchain": "nightly",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "linux"
               },
@@ -1235,9 +1235,9 @@
                 "Rust toolchain": "stable",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "linux"
               },
@@ -1245,9 +1245,9 @@
                 "Rust toolchain": "nightly",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "macos"
               },
@@ -1255,9 +1255,9 @@
                 "Rust toolchain": "stable",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "macos"
               },
@@ -1265,9 +1265,9 @@
                 "Rust toolchain": "nightly",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "windows"
               },
@@ -1275,9 +1275,9 @@
                 "Rust toolchain": "stable",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "windows"
               }
@@ -1882,7 +1882,7 @@
     },
     "ci-build-types": {
       "details": [],
-      "message": "all 6 OS/Rust toolchain combination(s) build Debug and Release, each with and without sanitizers",
+      "message": "all 6 OS/Rust toolchain combination(s) build Debug and Release; ASan runs in Debug and Release builds",
       "status": "PASS"
     },
     "ci-current": {

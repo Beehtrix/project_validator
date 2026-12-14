@@ -824,9 +824,9 @@
                 "Swift toolchain": "6.0",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "linux"
               },
@@ -834,9 +834,9 @@
                 "Swift toolchain": "6.1",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "linux"
               },
@@ -844,9 +844,9 @@
                 "Swift toolchain": "6.0",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "macos"
               },
@@ -854,9 +854,9 @@
                 "Swift toolchain": "6.1",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "macos"
               },
@@ -864,9 +864,9 @@
                 "Swift toolchain": "6.0",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "windows"
               },
@@ -874,9 +874,9 @@
                 "Swift toolchain": "6.1",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "windows"
               }
@@ -1249,7 +1249,7 @@
     },
     "ci-build-types": {
       "details": [],
-      "message": "all 6 OS/Swift toolchain combination(s) build Debug and Release, each with and without sanitizers",
+      "message": "all 6 OS/Swift toolchain combination(s) build Debug and Release; ASan runs in Debug and Release builds",
       "status": "PASS"
     },
     "ci-current": {

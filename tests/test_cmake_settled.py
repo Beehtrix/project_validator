@@ -1,0 +1,102 @@
+"""What a CMake variable settles to in one CI build (`build_systems.cmake.settled`)."""
+
+from __future__ import annotations
+
+import unittest
+
+from project_validator.build_systems.cmake.settled import Build, defined, settled
+from project_validator.facts import Facts, Origin
+from project_validator.facts.build import Applies, BuildSetting
+
+LINUX = Build(compiler="gcc", platform="linux", configuration="debug")
+WINDOWS = Build(compiler="clang", platform="windows", configuration="release")
+
+
+def _setting(name: str, value: str, *, default: bool = True, **applies: frozenset[str]) -> BuildSetting:
+    return BuildSetting(
+        origin=Origin(path="CMakeLists.txt", at=("option" if default else "set",)),
+        build_system="CMake",
+        name=name,
+        value=value,
+        applies=Applies(**applies),
+        default=default,
+    )
+
+
+class SettledTests(unittest.TestCase):
+    def test_a_set_wins_then_the_definition_then_the_default(self) -> None:
+        facts = Facts([_setting("A", "ON"), _setting("B", "ON"), _setting("B", "OFF", default=False)])
+        self.assertIs(settled("A", LINUX, {}, facts), True)
+        self.assertIs(settled("A", LINUX, {"A": "OFF"}, facts), False)
+        self.assertIs(settled("B", LINUX, {"B": "ON"}, facts), False)
+        self.assertIs(settled("C", LINUX, {"C": "yes"}, facts), True)
+        self.assertIsNone(settled("C", LINUX, {}, facts))
+
+    def test_a_setting_counts_where_its_compiler_platform_and_build_type_allow(self) -> None:
+        facts = Facts(
+            [
+                _setting("A", "ON", platforms=frozenset({"linux"})),
+                _setting("A", "OFF", platforms=frozenset({"windows"}), compilers=frozenset({"clang"})),
+                _setting("D", "ON", configurations=frozenset({"debug"})),
+            ]
+        )
+        self.assertIs(settled("A", LINUX, {}, facts), True)
+        self.assertIs(settled("A", WINDOWS, {}, facts), False)
+        self.assertIs(settled("A", Build(compiler="nvcc", platform="haiku"), {}, facts), None)
+        self.assertIs(settled("D", LINUX, {}, facts), True)
+        self.assertIsNone(settled("D", WINDOWS, {}, facts))
+
+    def test_required_switches_are_settled_in_turn_and_unsettled_ones_hold(self) -> None:
+        facts = Facts(
+            [
+                _setting("ASAN", "OFF", requires=frozenset({"MAINTAINER"})),
+                _setting("ASAN", "ON", requires=frozenset({"NOT MAINTAINER", "HAS_LINK_SUPPORT"})),
+                _setting("ASAN", "OFF", requires=frozenset({"NOT MAINTAINER", "NOT HAS_LINK_SUPPORT"})),
+            ]
+        )
+        self.assertIs(settled("ASAN", LINUX, {"MAINTAINER": "OFF"}, facts), True)
+        self.assertIs(settled("ASAN", LINUX, {"MAINTAINER": "ON"}, facts), False)
+        # Nothing settles MAINTAINER: it holds, so only the first setting counts.
+        self.assertIs(settled("ASAN", LINUX, {}, facts), False)
+
+    def test_a_required_switch_is_settled_for_the_same_build(self) -> None:
+        """cmake_template: `SUPPORTS_ASAN` is set per platform and compiler, and the option's default follows it."""
+        facts = Facts(
+            [
+                _setting("SUPPORTS", "OFF", default=False, platforms=frozenset({"windows"})),
+                _setting("SUPPORTS", "ON", default=False, platforms=frozenset({"linux"})),
+                _setting("ASAN", "ON", requires=frozenset({"SUPPORTS"})),
+                _setting("ASAN", "OFF", requires=frozenset({"NOT SUPPORTS"})),
+            ]
+        )
+        self.assertIs(settled("ASAN", LINUX, {}, facts), True)
+        self.assertIs(settled("ASAN", WINDOWS, {}, facts), False)
+
+    def test_a_compiler_or_platform_the_dimensions_do_not_name_is_other(self) -> None:
+        facts = Facts([_setting("A", "ON", compilers=frozenset({"other"}), platforms=frozenset({"other"}))])
+        self.assertIs(settled("A", Build(compiler="nvcc", platform="haiku"), {}, facts), True)
+        self.assertIsNone(settled("A", LINUX, {}, facts))
+
+    def test_settings_that_disagree_or_refer_to_themselves_settle_nothing(self) -> None:
+        facts = Facts([_setting("A", "ON"), _setting("A", "OFF"), _setting("L", "ON", requires=frozenset({"NOT L"}))])
+        self.assertIsNone(settled("A", LINUX, {}, facts))
+        self.assertIsNone(settled("L", LINUX, {}, facts))
+        cycle = Facts([_setting("P", "ON", requires=frozenset({"Q"})), _setting("Q", "ON", requires=frozenset({"P"}))])
+        self.assertIs(settled("P", LINUX, {}, cycle), True)
+
+
+class DefinedTests(unittest.TestCase):
+    def test_an_unresolved_prefix_matches_the_one_name_the_build_files_set_or_test(self) -> None:
+        facts = Facts([_setting("p_ASAN", "ON", requires=frozenset({"NOT p_MAINTAINER"})), _setting("q_X", "ON")])
+        self.assertEqual(
+            defined({"${{ env.NAME }}_MAINTAINER": "OFF", "${PREFIX}_ASAN": "ON", "PLAIN": "1"}, facts),
+            {"p_MAINTAINER": "OFF", "p_ASAN": "ON", "PLAIN": "1"},
+        )
+
+    def test_literal_text_around_and_between_unresolved_parts_must_match(self) -> None:
+        facts = Facts([_setting("pre_a_mid_b", "ON"), _setting("pre_a_end", "ON"), _setting("ra_mid_b", "ON")])
+        self.assertEqual(defined({"pre_${X}_mid_${Y}": "ON"}, facts), {"pre_a_mid_b": "ON"})
+
+    def test_an_unresolved_name_matching_several_or_none_is_kept(self) -> None:
+        facts = Facts([_setting("p_X", "ON"), _setting("q_X", "ON")])
+        self.assertEqual(defined({"$P_X": "ON", "$P_Y": "ON"}, facts), {"$P_X": "ON", "$P_Y": "ON"})
