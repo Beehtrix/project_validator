@@ -611,6 +611,13 @@ def tools_for(aspect: str) -> tuple[Tool, ...]:
     return tuple(tool for tool in known_tools() if aspect in tool.can)
 
 
+def _agreed(runs: list[Run], field: str) -> str:
+    """`field` of every run when all give the same, else "": one aspect's qualifier (RuboCop's autocorrect, weaker
+    as a linter) need not hold for another (as a formatter it enforces nothing)."""
+    first, *rest = (getattr(run, field) for run in runs)
+    return first if all(found == first for found in rest) else ""
+
+
 def combined(*tools: Tool) -> Tool:
     """One tool with every aspect of `tools`, the same program serving several practices (RuboCop formats and lints)."""
 
@@ -618,10 +625,17 @@ def combined(*tools: Tool) -> Tool:
         runs = [run for tool in tools if (run := tool.claims(command, facts)) is not None]
         if not runs:
             return None
+        # Why a run can't fail, or is weaker, holds for the combined run when every aspect says so (hadolint's
+        # `--failure-threshold` weakens its lints and its security rules alike).
+        agreed = functools.partial(_agreed, runs)
         return Run(
             provides={aspect: levels for run in runs for aspect, levels in run.provides.items()},
             read=tuple(dict.fromkeys(path for run in runs for path in run.read)),
             heuristic=any(run.heuristic for run in runs),
+            advisory=agreed("advisory"),
+            inert=agreed("inert"),
+            ungated=agreed("ungated"),
+            unsettled=agreed("unsettled"),
         )
 
     return Tool(
@@ -677,7 +691,9 @@ NEW_FINDINGS_ONLY = "it fails only on the findings a change adds"
 CODE_SCANNING = (
     "it fails only GitHub's code-scanning check, on new alerts above the threshold the repository's settings choose"
 )
-WEAKER = (UNMAINTAINED, CORRECTS, NEW_FINDINGS_ONLY, CODE_SCANNING)
+# A linter told to fail only on findings of a severity above the lowest (hadolint's `--failure-threshold warning`).
+ABOVE_THRESHOLD = "it fails only on findings at or above its failure threshold"
+WEAKER = (UNMAINTAINED, CORRECTS, NEW_FINDINGS_ONLY, CODE_SCANNING, ABOVE_THRESHOLD)
 _WRITES = re.compile(r"(?:>>?|\btee\s+(?:-a\s+)?|\btouch\s+)\s*([^\s;&|<>]+)")
 
 
@@ -1322,6 +1338,7 @@ def provided(aspect: str, *levels: str | None, read: Iterable[Setting | str] = (
 
 
 __all__ = [
+    "ABOVE_THRESHOLD",
     "AFTER_MERGE",
     "ANCHORED",
     "BY_SETTINGS",

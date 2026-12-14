@@ -647,6 +647,19 @@
     },
     {
       "can": {
+        "analysis": {
+          "checks": "docker build --check ."
+        }
+      },
+      "languages": [
+        "Dockerfile"
+      ],
+      "name": "Docker build checks",
+      "reads": [],
+      "required": []
+    },
+    {
+      "can": {
         "test": {
           "runs": "docusaurus build (npm run build)"
         }

@@ -103,6 +103,7 @@ _HINTS = {
     "YAML": "check them in CI: the check-yaml pre-commit hook, yamllint or check-jsonschema",
     "TOML": "check them in CI: the check-toml pre-commit hook or taplo check",
     "XML": "check them in CI: the check-xml pre-commit hook or xmllint --noout",
+    "Dockerfile": "check them in CI: hadolint, docker build --check, or build the image",
 }
 
 

@@ -154,6 +154,13 @@
             "answer": "no",
             "defined": {},
             "known": {
+              "Docker build checks": {
+                "can": {
+                  "checks": "docker build --check ."
+                },
+                "needs_definition": false,
+                "required": false
+              },
               "KICS": {
                 "can": {
                   "checks": "kics scan -p ."
@@ -197,7 +204,30 @@
     "top-level-guard": [],
     "type-checking": [],
     "vcs-ignore": [],
-    "warnings-as-errors": [],
+    "warnings-as-errors": [
+      {
+        "auxiliary": {},
+        "language": "Dockerfile",
+        "units": [
+          {
+            "answer": "no",
+            "compilers": [
+              {
+                "compiler": null,
+                "found": {},
+                "missing": [
+                  "hadolint or docker build --check, failing on any finding"
+                ]
+              }
+            ],
+            "language": "Dockerfile",
+            "practice": "warnings-as-errors",
+            "unit": ".",
+            "unknowns": []
+          }
+        ]
+      }
+    ],
     "wellformed": [
       {
         "auxiliary": {},
@@ -418,7 +448,7 @@
     },
     "static-analysis": {
       "details": [
-        "consider running hadolint Dockerfile (or hadolint/hadolint-action), checkov -d ., trivy config --exit-code 1 . or kics scan -p . in CI"
+        "consider running hadolint Dockerfile (or hadolint/hadolint-action), docker build --check ., checkov -d ., trivy config --exit-code 1 . or kics scan -p . in CI"
       ],
       "message": "no static analyzer runs",
       "status": "FAIL"
@@ -452,9 +482,11 @@
       "status": "SKIP"
     },
     "warnings-as-errors": {
-      "details": [],
-      "message": "not applicable to a project of no recognised language",
-      "status": "SKIP"
+      "details": [
+        "run hadolint (it fails on any finding) or docker build --check on the Dockerfiles in CI"
+      ],
+      "message": "warnings are not treated as errors in CI configuration",
+      "status": "FAIL"
     }
   }
 }
