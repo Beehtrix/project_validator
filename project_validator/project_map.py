@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
@@ -22,6 +22,7 @@ from project_validator.facts.structure import (
     project_languages,
     source_signal,
 )
+from project_validator.job_configurations import configurations
 
 if TYPE_CHECKING:
     from project_validator.ci import CiAnalysis, CiFile
@@ -247,7 +248,8 @@ def map_project(
         units=facts.of(Unit),
         ci_providers=tuple(dict.fromkeys(ci_file.provider.name for ci_file in ci_files)),
         ci_files=tuple(ci_file.path for ci_file in ci_files),
-        ci_jobs=analysis.jobs,
+        # With the sanitizers the build files' options turn on, as the checks judge them.
+        ci_jobs=tuple(replace(job, configurations=configurations(job, facts)) for job in analysis.jobs),
         ci_defunct=tuple(f"{found.provider} ({', '.join(found.paths)})" for found in defunct),
         files=language_files(facts.of(SourceFile), languages | formats_),
     )

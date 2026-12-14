@@ -1,13 +1,14 @@
 """Platform policies: CI runs on several OSes and toolchains (`platform-matrix`); compiled code builds Debug and
-Release, each with and without sanitizers, on each platform (`ci-build-types`)."""
+Release on each platform, and each sanitizer CI runs, runs in an unoptimized and an optimized build somewhere
+(`ci-build-types`, docs/rules.md: Sanitizers)."""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from project_validator import policy_tables
-from project_validator.build_configurations import BuildConfiguration
+from project_validator.build_configurations import BUILD_TYPES, SANITIZER_NAMES, UNNAMED, BuildConfiguration
 from project_validator.core import Result
 from project_validator.platforms import DEFAULT_VERSION
 from project_validator.questions import Answer
@@ -17,12 +18,8 @@ _MINIMUMS = policy_tables.load("platforms")
 MINIMUM_OPERATING_SYSTEMS: int = _MINIMUMS["operating_systems"]
 MINIMUM_COMPILERS: int = _MINIMUMS["toolchains"]
 MINIMUM_COMBINATIONS: int = _MINIMUMS["combinations"]
-REQUIRED_CONFIGURATIONS = frozenset(
-    BuildConfiguration(build_type=build_type, sanitizers=sanitizers)
-    for build_type in ("debug", "release")
-    for sanitizers in (False, True)
-)
-REQUIREMENT = "build Debug and Release, each with and without sanitizers"
+REQUIREMENT = "build Debug and Release"
+_SUPPORT: Mapping[str, Mapping[str, list[str]]] = policy_tables.load("sanitizer_support")
 NO_CI = "no CI configuration found"
 
 
@@ -117,30 +114,83 @@ def _shortfall(platform: Platform, configurations: frozenset[BuildConfiguration]
     label = " / ".join(platform)
     if not configurations:
         return f"{label}: no build type specified"
-    if missing := sorted(REQUIRED_CONFIGURATIONS - configurations):
-        return f"{label}: missing {', '.join(map(str, missing))}"
-    return None
+    # Every configuration has a build type, so at most one is missing.
+    built = {configuration.build_type for configuration in configurations}
+    missing = next((build_type for build_type in BUILD_TYPES if build_type not in built), None)
+    return None if missing is None else f"{label}: missing {missing.capitalize()}"
+
+
+def _shown(sanitizer: str) -> str:
+    return SANITIZER_NAMES.get(sanitizer, sanitizer)
+
+
+def _sanitized(answer: PlatformAnswer) -> dict[str, set[str]]:
+    """Each sanitizer CI runs, with the build types it runs in."""
+    found: dict[str, set[str]] = {}
+    for _, configurations in answer.platforms:
+        for configuration in configurations:
+            for sanitizer in configuration.sanitizers:
+                found.setdefault(sanitizer, set()).add(configuration.build_type)
+    return found
+
+
+def _one_sided(sanitized: dict[str, set[str]]) -> list[str]:
+    """The sanitizers that run in Debug builds only, or in Release builds only."""
+    return [
+        f"{_shown(sanitizer)} runs only in {min(kinds).capitalize()} builds"
+        for sanitizer, kinds in sorted(sanitized.items())
+        if len(kinds) == 1
+    ]
+
+
+def _could_also(answer: PlatformAnswer, sanitized: dict[str, set[str]]) -> list[str]:
+    """For each combination, the sanitizers CI runs elsewhere that its compiler could run but it does not."""
+    notes = []
+    for (os, compiler), configurations in answer.platforms:
+        runs = {sanitizer for configuration in configurations for sanitizer in configuration.sanitizers}
+        supported = set(_SUPPORT.get(compiler, {}).get(os, ()))
+        if could := sorted((supported & sanitized.keys()) - runs):
+            notes.append(
+                f"{os} / {compiler} could also build with {', '.join(map(_shown, could))}, as CI does elsewhere"
+            )
+    return notes
 
 
 def judge_build_types(answer: PlatformAnswer, *, allow_unknown: bool) -> Result:
-    """Pass when every platform builds Debug and Release, with and without sanitizers; else fail."""
+    """Fail unless every platform builds Debug and Release; warn when a sanitizer runs in only one of an unoptimized
+    and an optimized build, as each finds bugs the other misses; else pass. No sanitizer at all is for `sanitizers`
+    to judge."""
     del allow_unknown
     if answer.answer is Answer.NO:
-        return Result.failed(NO_CI, _add_ci("builds Debug and Release, each with and without sanitizers"))
+        return Result.failed(NO_CI, _add_ci("builds Debug and Release"))
     combinations = f"OS/{answer.axis.noun} combination(s)"
-    each = f"{REQUIREMENT}, on each OS and {answer.axis.noun} CI runs on"
+    each = f"{REQUIREMENT} on each OS and {answer.axis.noun} CI runs on"
     if not answer.platforms:
         message = f"no OS/{answer.axis.noun} combination found in what CI runs"
         return Result.failed(
             message, f"name the OS and the {answer.axis.noun} of each CI job, and {each}", *answer.notes
         )
+    sanitized = _sanitized(answer)
+    notes = (*answer.notes, *_could_also(answer, sanitized))
     shortfalls = [
         found for platform, configurations in answer.platforms if (found := _shortfall(platform, configurations))
     ]
     if shortfalls:
         message = f"{len(shortfalls)} of {len(answer.platforms)} {combinations} do not {REQUIREMENT}"
-        return Result.failed(message, *answer.notes, *shortfalls, each)
-    return Result.passed(f"all {len(answer.platforms)} {combinations} {REQUIREMENT}", *answer.notes)
+        return Result.failed(message, *notes, *shortfalls, each)
+    built = f"all {len(answer.platforms)} {combinations} {REQUIREMENT}"
+    if one_sided := _one_sided(sanitized):
+        return Result.warned(
+            f"{built}, but {'; '.join(one_sided)}",
+            *notes,
+            "run each sanitizer in a Debug and in a Release build: optimization changes which bugs it can see",
+            held="rest",
+        )
+    if not sanitized:
+        return Result.passed(built, *notes)
+    names = sorted(map(_shown, sanitized))
+    each = "each run" if len(names) > 1 else "run" if names == [UNNAMED] else "runs"
+    return Result.passed(f"{built}; {' and '.join(names)} {each} in Debug and Release builds", *notes)
 
 
 __all__ = ["judge_build_types", "judge_matrix"]

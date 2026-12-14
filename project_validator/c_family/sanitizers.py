@@ -13,12 +13,13 @@ UndefinedBehaviorSanitizer it passes."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import PurePosixPath
 
 from project_validator import policy_tables
 from project_validator.build_systems.cmake.conditions import TRUE_CONSTANT, constant
+from project_validator.build_systems.cmake.settled import Build, settled
 from project_validator.ecosystems.model import C_FAMILY
 from project_validator.facts import ActionStep, CiJob, Command, Facts, resolved
 from project_validator.facts.arguments import program
@@ -57,6 +58,22 @@ _OPTIONS = {
     MSAN.name: _option_names("MEMORY"),
 }
 _MESON_VALUES = {ASAN.name: "address", UBSAN.name: "undefined", TSAN.name: "thread", MSAN.name: "memory"}
+
+
+# Each sanitizer's option, by the name `-fsanitize=` gives it.
+_SHORT = {ASAN.name: "address", UBSAN.name: "undefined", TSAN.name: "thread", MSAN.name: "memory"}
+
+
+def option_sanitizers(facts: Facts, build: Build, definitions: Mapping[str, str]) -> frozenset[str]:
+    """The sanitizers whose CMake option (cmake_template's `ENABLE_SANITIZER_*`, optionally prefixed) is on in `build`,
+    configured with `definitions`: by the option's default for that compiler and platform, unless CI defines it."""
+    names = {setting.name for setting in facts.of(BuildSetting) if setting.build_system == "CMake"}
+    return frozenset(
+        _SHORT[flag]
+        for flag, option in _OPTIONS.items()
+        for name in names
+        if option.search(name) and settled(name, build, definitions, facts)
+    )
 
 
 def _configured(flag: Flag) -> tuple[str, ...]:

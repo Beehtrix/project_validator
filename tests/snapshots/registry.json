@@ -6,7 +6,7 @@
     },
     "ci-build-types": {
       "aliases": [],
-      "description": "CI builds Debug and Release, with and without sanitizers, everywhere"
+      "description": "CI builds Debug and Release everywhere, and runs each sanitizer in both"
     },
     "ci-current": {
       "aliases": [],

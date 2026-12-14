@@ -674,7 +674,7 @@
     },
     "ci-build-types": {
       "details": [
-        "add a CI configuration that builds Debug and Release, each with and without sanitizers"
+        "add a CI configuration that builds Debug and Release"
       ],
       "message": "no CI configuration found",
       "status": "FAIL"

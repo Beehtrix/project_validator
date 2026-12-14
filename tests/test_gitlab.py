@@ -105,7 +105,7 @@ class PipelineJobTests(unittest.TestCase):
             {
                 BuildConfiguration(build_type=build_type, sanitizers=sanitizers)
                 for build_type in ("debug", "release")
-                for sanitizers in (False, True)
+                for sanitizers in ((), ("address",))
             },
         )
 

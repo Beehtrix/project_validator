@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 
 from project_validator import policy_tables, remote, yaml_support
-from project_validator.build_configurations import BuildConfiguration, sanitizers_enabled
+from project_validator.build_configurations import BuildConfiguration, named_sanitizers
 from project_validator.ci.inert_actions import inert
 from project_validator.core import Context, Detail, Project
 from project_validator.ecosystems import build_systems, registered
@@ -210,7 +210,9 @@ def _compiler_evidence(argv: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _configurations(commands: Iterable[Command], evidence: str, project: Project) -> set[BuildConfiguration]:
-    """The build configurations a job's commands build, per build system (including those its build files decide)."""
+    """The build configurations a job's commands build, per build system (including those its build files decide),
+    each with the sanitizers the commands switch on (`questions.platforms` adds those the build files' options turn
+    on, read after the jobs)."""
     readers = [system.build_types for system in build_systems() if system.build_types is not None]
     configured = [found for system in build_systems() if (found := system.configured_build_types) is not None]
 
@@ -220,7 +222,7 @@ def _configurations(commands: Iterable[Command], evidence: str, project: Project
     commands = tuple(commands)
     types = {found for command in commands for read in readers for found in read(command)}
     types |= {found for command in commands for read_files in configured for found in read_files(command, file)}
-    sanitizers = sanitizers_enabled((evidence,))
+    sanitizers = tuple(sorted(named_sanitizers((evidence,))))
     return {BuildConfiguration(build_type=build_type, sanitizers=sanitizers) for build_type in types}
 
 

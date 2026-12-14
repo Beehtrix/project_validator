@@ -13,6 +13,7 @@ from project_validator.ecosystems import registered
 from project_validator.facts import CiConfiguration, Facts
 from project_validator.facts.axes import ToolchainAxis, axis_of
 from project_validator.facts.jobs import Job
+from project_validator.job_configurations import configurations
 from project_validator.questions import Answer, LanguageAnswers, Question, answer_dict, language_wide
 
 type Platform = tuple[str, str]
@@ -62,7 +63,7 @@ def _placed(
         if not toolchains:
             unversioned.add(job.os)
         for toolchain in toolchains:
-            found[(job.os, toolchain)] |= job.configurations
+            found[(job.os, toolchain)] |= configurations(job, facts)
     return found, unversioned, unplaced
 
 

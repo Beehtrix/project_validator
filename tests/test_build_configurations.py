@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from project_validator.build_configurations import BuildConfiguration, build_type_kinds
+from project_validator.build_configurations import UNNAMED, BuildConfiguration, build_type_kinds, named_sanitizers
 from project_validator.build_systems.cmake.build import cmake_build_types
 from project_validator.build_systems.meson.build import meson_build_types
 from project_validator.ecosystems.rust import cargo_build_types
@@ -84,26 +84,28 @@ class JobConfigurationTests(unittest.TestCase):
         [job] = ci_jobs(github_job("ubuntu-latest", *steps))
         return set(job.configurations)
 
-    def test_sanitizers_enabled_by_flags_or_options(self) -> None:
-        for text in (
-            '-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"',
-            "-Dmyproject_ENABLE_SANITIZER_ADDRESS:BOOL=ON -Dmyproject_ENABLE_SANITIZER_MEMORY=OFF",
-            "-Dmyproject_PACKAGING_MAINTAINER_MODE:BOOL=OFF",
+    def test_the_sanitizers_a_command_names(self) -> None:
+        for text, expected in (
+            ('-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"', ("address", "undefined")),
+            ("-Dmyproject_ENABLE_SANITIZER_ADDRESS:BOOL=ON -Dmyproject_ENABLE_SANITIZER_MEMORY=OFF", ("address",)),
+            ("-DENABLE_SANITIZERS=ON", (UNNAMED,)),
+            ("-Db_sanitize=thread", ("thread",)),
         ):
             with self.subTest(text=text):
                 self.assertEqual(
                     self._configurations(f"cmake -S . {text} -DCMAKE_BUILD_TYPE=Debug"),
-                    {BuildConfiguration(build_type="debug", sanitizers=True)},
+                    {BuildConfiguration(build_type="debug", sanitizers=expected)},
                 )
         rust = self._configurations('RUSTFLAGS="-Zsanitizer=address" cargo +nightly test')
-        self.assertEqual(rust, {BuildConfiguration(build_type="debug", sanitizers=True)})
+        self.assertEqual(rust, {BuildConfiguration(build_type="debug", sanitizers=("address",))})
 
-    def test_sanitizers_disabled_without_evidence_or_explicitly(self) -> None:
-        for text in ("", "-DENABLE_SANITIZERS=OFF", "-DX_PACKAGING_MAINTAINER_MODE=ON"):
+    def test_no_sanitizer_without_one_named_or_switched_on(self) -> None:
+        """cmake_template's maintainer mode says nothing by itself: its options decide (`settled`)."""
+        for text in ("", "-DENABLE_SANITIZERS=OFF", "-DX_PACKAGING_MAINTAINER_MODE=OFF", "-DX=-fsanitize=fuzzer"):
             with self.subTest(text=text):
                 self.assertEqual(
                     self._configurations(f"cmake -S . {text}", "cmake --build build --config Release"),
-                    {BuildConfiguration(build_type="release", sanitizers=False)},
+                    {BuildConfiguration(build_type="release")},
                 )
 
     def test_a_matrix_value_no_command_uses_builds_nothing(self) -> None:
@@ -112,3 +114,25 @@ class JobConfigurationTests(unittest.TestCase):
 
     def test_no_build_type_means_no_configuration(self) -> None:
         self.assertEqual(self._configurations("clang++ -fsanitize=address main.cpp"), set())
+
+
+class NamedSanitizerTests(unittest.TestCase):
+    def test_every_spelling(self) -> None:
+        for text, expected in (
+            ("/fsanitize=address", {"address"}),
+            ("swift test --sanitize=thread", {"thread"}),
+            ("xcodebuild -enableUndefinedBehaviorSanitizer YES", {"undefined"}),
+            ("xcodebuild -enableAddressSanitizer NO", set()),
+            ("sanitizer: address", {"address"}),
+            ("SANITIZERS=memory,leak", {"memory", "leak"}),
+            ("-fsanitize-recover=all -fno-sanitize=address", set()),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(named_sanitizers((text,)), expected)
+
+    def test_a_configuration_shows_its_sanitizers(self) -> None:
+        self.assertEqual(
+            str(BuildConfiguration(build_type="debug", sanitizers=("address", "undefined"))), "Debug + ASan, UBSan"
+        )
+        self.assertEqual(str(BuildConfiguration(build_type="release", sanitizers=(UNNAMED,))), "Release + sanitizers")
+        self.assertEqual(str(BuildConfiguration(build_type="release")), "Release")

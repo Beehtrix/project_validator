@@ -3971,11 +3971,11 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         },
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4001,11 +4001,15 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         },
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4031,11 +4035,11 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         },
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4061,11 +4065,15 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         },
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4091,11 +4099,11 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         },
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4121,11 +4129,15 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         },
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4151,11 +4163,11 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         },
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4181,11 +4193,15 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         },
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4211,11 +4227,11 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         },
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4241,11 +4257,15 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         },
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         }
       ],
       "default_compiler": false,
@@ -4271,11 +4291,11 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": false
+          "sanitizers": []
         },
         {
           "build_type": "release",
-          "sanitizers": false
+          "sanitizers": []
         }
       ],
       "default_compiler": false,
@@ -4301,11 +4321,15 @@
       "configurations": [
         {
           "build_type": "debug",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         },
         {
           "build_type": "release",
-          "sanitizers": true
+          "sanitizers": [
+            "address"
+          ]
         }
       ],
       "default_compiler": false,
@@ -9308,8 +9332,8 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers",
-            "Release + sanitizers"
+            "Debug + ASan",
+            "Release + ASan"
           ],
           "ecosystems": [
             "Rust"
@@ -9338,8 +9362,8 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers",
-            "Release + sanitizers"
+            "Debug + ASan",
+            "Release + ASan"
           ],
           "ecosystems": [
             "Rust"
@@ -9368,8 +9392,8 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers",
-            "Release + sanitizers"
+            "Debug + ASan",
+            "Release + ASan"
           ],
           "ecosystems": [
             "Rust"
@@ -9398,8 +9422,8 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers",
-            "Release + sanitizers"
+            "Debug + ASan",
+            "Release + ASan"
           ],
           "ecosystems": [
             "Rust"
@@ -9428,8 +9452,8 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers",
-            "Release + sanitizers"
+            "Debug + ASan",
+            "Release + ASan"
           ],
           "ecosystems": [
             "Rust"
@@ -9458,8 +9482,8 @@
         {
           "compilers": [],
           "configurations": [
-            "Debug + sanitizers",
-            "Release + sanitizers"
+            "Debug + ASan",
+            "Release + ASan"
           ],
           "ecosystems": [
             "Rust"

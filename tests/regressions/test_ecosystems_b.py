@@ -583,13 +583,13 @@ class RustTests(unittest.TestCase):
 
     def test_a_profile_that_inherits_release_builds_release(self) -> None:
         """`cargo build --profile fast` with `[profile.fast] inherits = "release"` is a Release build: the job misses
-        Debug and the sanitizer builds, not Release (BurntSushi/ripgrep's release-lto)."""
+        Debug, not Release (BurntSushi/ripgrep's release-lto)."""
         result = _run(ci_build_types, RUST, {**INHERITED_PROFILE, **github_job(CI, "cargo build --profile fast")})
         self.assertEqual(
             result.details,
             (
-                "linux / default: missing Debug, Debug + sanitizers, Release + sanitizers",
-                "build Debug and Release, each with and without sanitizers, on each OS and Rust toolchain CI runs on",
+                "linux / default: missing Debug",
+                "build Debug and Release on each OS and Rust toolchain CI runs on",
             ),
         )
 

@@ -747,9 +747,9 @@
                 "compiler": "gcc",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan, UBSan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan, UBSan"
                 ],
                 "os": "linux"
               },
@@ -757,9 +757,9 @@
                 "compiler": "intel",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "linux"
               },
@@ -767,9 +767,9 @@
                 "compiler": "gcc",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan, UBSan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan, UBSan"
                 ],
                 "os": "macos"
               },
@@ -777,9 +777,9 @@
                 "compiler": "gcc",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan, UBSan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan, UBSan"
                 ],
                 "os": "windows"
               },
@@ -787,9 +787,9 @@
                 "compiler": "intel",
                 "configurations": [
                   "Debug",
-                  "Debug + sanitizers",
+                  "Debug + ASan",
                   "Release",
-                  "Release + sanitizers"
+                  "Release + ASan"
                 ],
                 "os": "windows"
               }
@@ -1162,7 +1162,7 @@
     },
     "ci-build-types": {
       "details": [],
-      "message": "all 5 OS/compiler combination(s) build Debug and Release, each with and without sanitizers",
+      "message": "all 5 OS/compiler combination(s) build Debug and Release; ASan and UBSan each run in Debug and Release builds",
       "status": "PASS"
     },
     "ci-current": {
