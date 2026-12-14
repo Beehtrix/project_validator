@@ -207,8 +207,13 @@ class DockerTests(LayoutTestCase, layout=LAYOUT):
                 )
         configured = {".hadolint.yaml": "ignored: [DL3018]\n", **ci("hadolint Dockerfile")}
         self.assertEqual(self._run(static_analysis, configured), Result.passed("hadolint (.hadolint.yaml) runs"))
-        named = {"ci/hadolint.yaml": "ignored: []\n", **ci("hadolint --config ci/hadolint.yaml Dockerfile")}
-        self.assertEqual(self._run(static_analysis, named), Result.passed("hadolint (ci/hadolint.yaml) runs"))
+        for line in ("hadolint --config ci/hadolint.yaml Dockerfile", "hadolint -c ci/hadolint.yaml Dockerfile"):
+            with self.subTest(line=line):
+                named = {"ci/hadolint.yaml": "ignored: []\n", **ci(line)}
+                self.assertEqual(self._run(static_analysis, named), Result.passed("hadolint (ci/hadolint.yaml) runs"))
+        # Another program's `--config` is not hadolint's.
+        other = {"ci/hadolint.yaml": "", **ci("yamllint --config ci/hadolint.yaml .", "hadolint Dockerfile")}
+        self.assertEqual(self._run(static_analysis, other), Result.passed("hadolint runs"))
         by_action = {"ci/hadolint.yaml": "", **github_action("hadolint/hadolint-action@v3", config="ci/hadolint.yaml")}
         self.assertEqual(self._run(static_analysis, by_action), Result.passed("hadolint (ci/hadolint.yaml) runs"))
         self.assertEqual(self._run(static_analysis, ci("docker build .")).status, Status.FAIL)

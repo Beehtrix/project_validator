@@ -6,25 +6,28 @@ import unittest
 
 from project_validator.ecosystems.docker.tools import HADOLINT_ACTION
 from project_validator.facts import Command, Facts, Origin
-from project_validator.facts.tools import Run, Tool, combined
+from project_validator.facts.tools import Run, Tool, combined, defined_by
 
 _COMMAND = Command(origin=Origin(path="ci.yml"), job="lint", argv=("lint", "."), line="lint .")
+_FACTS = Facts()
 _QUALIFIED = Run(provides={}, advisory="weaker", inert="nothing", ungated="zero", unsettled="guarded")
 
 
 def _tool(name: str, run: Run | None, *, reads: tuple[str, ...] = (), required: frozenset[str] = frozenset()) -> Tool:
+    """A tool claiming `_COMMAND` with `run`, given `_FACTS`, and defined by the file it is named after."""
     return Tool(
         name=name,
         languages=frozenset({name}),
         can={name: {}},
-        claims=lambda _command, _facts: run,
+        claims=lambda command, facts: run if (command, facts) == (_COMMAND, _FACTS) else None,
         reads=reads,
+        definitions={name: defined_by(files=(f"{name}.toml",))},
         required=required,
     )
 
 
 def _claimed(*tools: Tool) -> Run | None:
-    return combined(*tools).claims(_COMMAND, Facts())
+    return combined(*tools).claims(_COMMAND, _FACTS)
 
 
 class CombinedTests(unittest.TestCase):
@@ -34,6 +37,7 @@ class CombinedTests(unittest.TestCase):
         tool = combined(a, b)
         self.assertEqual((tool.name, tool.languages, tool.reads, tool.required), ("a", {"a", "b"}, ("r1", "r2"), {"q"}))
         self.assertEqual(set(tool.can), {"a", "b"})
+        self.assertEqual(set(tool.definitions), {"a", "b"})
         self.assertEqual(
             _claimed(a, b),
             Run(provides={"a": frozenset({"x"}), "b": frozenset({"y"})}, read=("one", "two"), heuristic=True),
