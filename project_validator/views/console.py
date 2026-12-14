@@ -304,20 +304,22 @@ class _Renderer:
         self.print(rows)
 
     def next_steps(self, scored: Score) -> None:
+        # rich reads style names in any case, so upper-casing these would change nothing.
+        bold, dim, gain, more = "bold", "dim", "bold green", "dim italic"  # pragma: no mutate
         self.print()
-        self.print(self.text("Next steps", style="bold"))
+        self.print(self.text("Next steps", style=bold))
         steps = self.rich["table"].Table.grid(padding=(0, 2))
         steps.add_column(no_wrap=True, justify="right")
-        steps.add_column(ratio=1)
+        steps.add_column()
         for step in scored.next_steps[: None if self.verbose else NEXT_STEPS]:
-            head = self.text.assemble((step.check, "bold"))
+            head = self.text.assemble((step.gate, bold))
             if step.where:
                 head.append(f"  {step.where}", style=ACCENT)
-            head.append("\n" + plain(step.hint or step.message), style="dim")
-            steps.add_row(self.text(f"+{step.points:.1f}", style="bold green"), head)
+            head.append("\n" + plain(step.todo), style=dim)
+            steps.add_row(self.text(f"+{step.points:.1f}", style=gain), head)
         self.print(steps)
         if not self.verbose and len(scored.next_steps) > NEXT_STEPS:
-            self.print(self.text(f"… {len(scored.next_steps) - NEXT_STEPS} more (--verbose)", "dim italic"))
+            self.print(self.text(f"… {len(scored.next_steps) - NEXT_STEPS} more (--verbose)", more))
 
 
 def render(analysis: Analysis, stream: TextIO, *, verbose: bool = False, width: int | None = None) -> None:

@@ -134,8 +134,10 @@ class HelpTests(unittest.TestCase):
             "also score the project's tooling: the share of the quality gates that apply to it that are in place "
             "(100%: all of them; extra credit above for complementary tools), and the next steps (the statuses and "
             "exit code do not change)",
-            "exit 3 unless every slot of these checks is in place",
-            "exit 3 unless the score, the weighted share of the gates in place without extra credit, is at least",
+            "--require CHECKS exit 3 unless every slot of these checks is in place (a check that applies nowhere is "
+            "met)",
+            "--min-completeness PERCENT exit 3 unless the score, the weighted share of the gates in place without "
+            "extra credit, is at least this (0 to 100)",
         ):
             with self.subTest(promise=promise):
                 self.assertIn(_normalised(promise), text)

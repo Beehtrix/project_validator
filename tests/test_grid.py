@@ -246,6 +246,23 @@ class MarkdownScoreTests(unittest.TestCase):
             out,
         )
 
+    def test_each_kind_of_next_step_says_its_gate_where_and_what_to_do(self) -> None:
+        from tests.test_score import each_kind_of_step
+
+        found = each_kind_of_step()
+        self.assertIn(
+            "\n\n### Next steps\n\n| Points | Gate | Where | What to do |\n|---|---|---|---|\n"
+            f'| +33.3 | <a id="{found.next_steps[0].id}"></a>not read | ci.yml:7 '
+            "| the action o/a@v1: its action.yml is not read; pass --fetch to read it |\n"
+            f'| +33.3 | <a id="step-coverage--cpp--lib"></a>[`coverage`]({checks_url("coverage")}) '
+            "| C++ in lib | run gcovr |\n"
+            f'| +25.0 | <a id="step-fuzz-testing--cpp--root"></a>[`fuzz-testing`]({checks_url("fuzz-testing")}) '
+            "| C++ |  |\n"
+            f'| +8.3 | <a id="step-license--project"></a>[`license`]({checks_url("license")}) '
+            "| the whole project | license FAIL |\n",
+            render_grid([], scored=found),
+        )
+
     def test_where_points_are_lost_is_a_table_with_its_pipes_escaped(self) -> None:
         from tests.test_score import FAIL, place, report
 

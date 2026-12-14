@@ -734,6 +734,21 @@ class SiteTests(unittest.TestCase):
         self.assertIn("what it means ↗</a></td><td>the whole project</td>", page)
         self.assertIn("And 2 more.", page)
 
+    def test_an_unread_item_s_step_names_it_and_where_it_is(self) -> None:
+        """An unread item's step (upstream #586) has no check: it is named `not read`, at its file and line."""
+        unread = {"text": "not read: the action o/a@v1: its action.yml is not read", "file": "ci.yml", "line": 7}
+        step = _step(
+            check="", id="step-unread-0123456789ab", unread=unread, message="the action o/a@v1", status="ERROR"
+        )
+        with _directory() as data:
+            with _directory() as results:
+                write(_result("o/first", 50, next_steps=[step]), results)
+                record(results, data, "2026-11-18")
+            pages, _ = build(self.LISTED, data, "https://o.github.io/p/")
+        page = pages["project-reports/projects/o--first.html"]
+        self.assertIn('<tr id="step-unread-0123456789ab"><td><strong class="plus">+1.0</strong></td>', page)
+        self.assertIn("<td>not read</td><td>ci.yml:7</td>", page)
+
     def test_badges(self) -> None:
         self.assertEqual(badge(_result("o/r", 100))["color"], "brightgreen")
         self.assertEqual(badge(_result("o/r", 99.6))["color"], "yellowgreen")  # every gate in place, or not green
@@ -767,6 +782,13 @@ class PreviewTests(unittest.TestCase):
         self.assertIn("**50% · 3 of 4 gates in place**", preview)
         self.assertIn("- `coverage` (Rust): +25.0 points\n- `license`: +12.5 points\n", preview)
         self.assertNotIn("owner/repo", preview)
+
+    def test_an_unread_item_s_step_is_previewed_with_what_was_not_read(self) -> None:
+        def unread(entry: Entry) -> dict[str, object]:
+            return _result(entry.name, 50, next_steps=[_step(check="", message="the action o/a@v1", points=30)])
+
+        _, preview = check([], [self.NEW], lambda _: PUBLIC, unread)
+        self.assertIn("- not read (the action o/a@v1): +30.0 points\n", preview)
 
     def test_problems_fail_the_check_and_skip_the_evaluation(self) -> None:
         def never(_: Entry) -> dict[str, object]:

@@ -7,11 +7,16 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import tempfile
 import unittest
+from dataclasses import replace
 from typing import Any
+from unittest import mock
 
 from project_validator.cli import EXIT_FAILURE, EXIT_FLOOR, EXIT_SUCCESS, EXIT_USAGE, main
-from project_validator.core import Check, Placed, Result, Status
+from project_validator.core import Check, Detail, Placed, Result, Status
+from project_validator.policy import unread_action
 from project_validator.runner import Report
 from project_validator.score import (
     FINDINGS,
@@ -21,6 +26,7 @@ from project_validator.score import (
     SCORE_VERSION,
     UNSCORED,
     Score,
+    _rank,
     family,
     priority_of,
     score,
@@ -30,6 +36,7 @@ from project_validator.score import (
 )
 from tests.support import FIXTURES, make_context, temp_project
 from tests.test_cli import run_cli
+from tests.test_output_schemas import schema_errors
 
 PASS, WARN, FAIL, ERROR, SKIP = Status.PASS, Status.WARN, Status.FAIL, Status.ERROR, Status.SKIP
 
@@ -111,6 +118,11 @@ class PercentTests(unittest.TestCase):
     def test_an_error_stays_in_the_slots_and_fills_nothing(self) -> None:
         reports = [report("tests-run", PASS, place(PASS)), report("type-checking", ERROR, place(ERROR))]
         self.assertAlmostEqual(scored(reports).percent, 100 * 2 / 3.5)
+
+    def test_a_pass_is_held_back_by_nothing(self) -> None:
+        passed = Placed(ecosystem="C++", unit=".", result=Result(status=PASS, message="", held="rest"))
+        (cell,) = scored(report("tests-run", PASS, passed)).cells
+        self.assertEqual(cell.held, "")
 
     def test_a_skip_is_not_a_slot(self) -> None:
         reports = [report("tests-run", PASS, place(PASS)), report("type-checking", SKIP, place(SKIP))]
@@ -305,6 +317,16 @@ class NextStepTests(unittest.TestCase):
             ],
         )
 
+    def test_points_alike_to_six_places_tie(self) -> None:
+        (step,) = scored(report("coverage", FAIL, place(FAIL))).next_steps
+
+        def ranked(b: float, a: float) -> list[str]:
+            steps = [replace(step, check="b", points=b), replace(step, check="a", points=a)]
+            return [found.check for found in sorted(steps, key=_rank)]
+
+        self.assertEqual(ranked(1.0000004, 1.0000001), ["a", "b"])
+        self.assertEqual(ranked(1.4, 1.2), ["b", "a"])
+
     def test_a_next_step_says_what_to_do_where_and_what_it_is_worth(self) -> None:
         reports = [
             report("tests-run", PASS, place(PASS)),
@@ -318,6 +340,146 @@ class NextStepTests(unittest.TestCase):
         (step,) = scored([report("tests-run", PASS, place(PASS)), project_wide("license", FAIL)]).next_steps
         self.assertTrue(step.describe().startswith("license: +20 points"))
         self.assertEqual(step.describe(worth=False), "license")
+
+
+# What `policy.unknown` writes for an unread action and an unread script, at their files and lines.
+ACTION = Detail(
+    "not read: the action some-org/lint@v1: its action.yml is not read: run with --fetch, or run the tool it runs in "
+    "a plain `run:` step (.github/workflows/ci.yml:7:9 (jobs.check.steps[1]))",
+    file=".github/workflows/ci.yml",
+    line=7,
+)
+SCRIPT = Detail("not read: ci/check.sh: it is not a file (Makefile:3)", file="Makefile", line=3)
+FETCHED = Detail("not read: the action o/a@v1: its action.yml is not read", file="ci.yml", line=7)
+
+
+def unknown(*unread: str, ecosystem: str = "C++") -> Placed:
+    return place(ERROR, ecosystem=ecosystem, details=(*unread, "pass --allow-unknown to judge only what could be read"))
+
+
+def each_kind_of_step() -> Score:
+    """A step of each kind, most points first: an unread item, a slot in a unit, a slot with nothing to say, and a
+    project-wide slot."""
+    return scored(
+        report("coverage", FAIL, place(FAIL, unit="lib", message="no coverage", details=("run gcovr",))),
+        report("tests-run", ERROR, unknown(FETCHED)),
+        report("fuzz-testing", FAIL, place(FAIL)),
+        project_wide("license", FAIL),
+    )
+
+
+def _unread_project_json() -> str:
+    """`--score --format json` of a Python project whose only CI job runs an action the validator cannot read."""
+    workflow = """\
+        on: [push, pull_request]
+        jobs:
+          check:
+            runs-on: ubuntu-latest
+            steps:
+              - uses: actions/checkout@v4
+              - uses: some-org/lint-action@v1
+        """
+    files = {".github/workflows/ci.yml": workflow, "pyproject.toml": '[project]\nname = "p"\n', "p/a.py": "x = 1\n"}
+    with (
+        temp_project(files) as root,
+        tempfile.TemporaryDirectory() as cache,
+        mock.patch.dict(os.environ, {"XDG_CACHE_HOME": cache}),
+    ):
+        return run_cli("--score", "--format", "json", str(root))[1]
+
+
+class UnreadStepTests(unittest.TestCase):
+    """Each unread item is one next step, worth the points of the slots it hides (upstream #586)."""
+
+    def test_an_unread_item_is_one_step_worth_every_slot_it_hides(self) -> None:
+        reports = [
+            report("tests-run", ERROR, unknown(ACTION)),
+            report("coverage", ERROR, unknown(ACTION)),
+            report("fuzz-testing", ERROR, unknown(ACTION, ecosystem="Python")),
+            report("type-checking", PASS, place(PASS)),
+        ]
+        found = scored(reports)
+        (step,) = found.next_steps
+        self.assertAlmostEqual(step.points, 100 * sum(cell.weight for cell in found.cells[:3]) / found.slots)
+        self.assertEqual((step.check, step.status, step.tier), ("", ERROR, "core"))
+        self.assertEqual(
+            step.hides,
+            ("check-tests-run--cpp--root", "check-coverage--cpp--root", "check-fuzz-testing--python--root"),
+        )
+        self.assertEqual(step.where, ".github/workflows/ci.yml:7")
+        self.assertEqual(step.hint, "pass --fetch to read it")
+        self.assertRegex(step.id, r"^step-unread-[0-9a-f]{12}$")
+        self.assertTrue(step.describe().startswith("not read (.github/workflows/ci.yml:7): +78.6 points; the action "))
+        self.assertIn("(jobs.check.steps[1])); pass --fetch to read it", step.describe())
+
+    def test_two_unread_items_split_a_slot_s_points(self) -> None:
+        found = scored(report("tests-run", ERROR, unknown(ACTION, SCRIPT)), project_wide("license", FAIL))
+        steps = found.next_steps
+        tests_run, license_ = (100 * cell.weight / found.slots for cell in found.cells)
+        self.assertEqual([step.check for step in steps], ["", "", "license"])
+        self.assertEqual([step.points for step in steps], [tests_run / 2, tests_run / 2, license_])
+        hints = {step.unread: step.hint for step in steps[:2]}
+        self.assertEqual(hints[ACTION], "pass --fetch to read it")
+        self.assertTrue(hints[SCRIPT].startswith("run the tool in a step the validator reads"))
+
+    def test_an_error_with_nothing_unread_keeps_its_own_step(self) -> None:
+        reports = [report("tests-run", ERROR, place(ERROR, message="facts could not be extracted"))]
+        (step,) = scored(reports).next_steps
+        self.assertEqual((step.check, step.unread, step.id), ("tests-run", "", "step-tests-run--cpp--root"))
+
+    def test_the_steps_of_a_check_include_the_unread_items_hiding_its_slots(self) -> None:
+        found = scored(
+            report("tests-run", ERROR, unknown(ACTION, SCRIPT)), report("coverage", FAIL, place(FAIL)), first_gates()
+        )
+        self.assertEqual({step.check for step in found.steps_for("tests-run")}, {""})
+        self.assertEqual([step.check for step in found.steps_for("coverage")], ["coverage"])
+        lost = sum(step.points for step in found.next_steps if step.unread)
+        self.assertAlmostEqual(found.worth("tests-run"), lost)
+        self.assertEqual(found.check_of(found.steps_for("tests-run")[0].hides[0]), "tests-run")
+        self.assertEqual(scored().worth("tests-run"), 0)
+
+    def test_only_another_repository_s_workflow_or_action_is_fetched(self) -> None:
+        """`--fetch` reads other repositories' workflows and actions; a local one needs a readable step."""
+        called = (
+            "not read: job build: it calls the reusable workflow {}, which is not read (--fetch fetches it) (ci.yml)"
+        )
+        self.assertEqual(unread_action(called.format("o/r/.github/workflows/x.yml@v1")), "pass --fetch to read it")
+        for local in (
+            called.format("./.github/workflows/x.yml"),
+            "not read: the action ./lint: its action.yml is not read",
+        ):
+            with self.subTest(local=local):
+                self.assertTrue(unread_action(local).startswith("run the tool in a step the validator reads"))
+
+    def test_an_unread_step_as_json(self) -> None:
+        (step,) = scored(report("coverage", ERROR, unknown(SCRIPT))).next_steps
+        data = step.as_dict()
+        self.assertEqual(data["unread"], {"text": str(SCRIPT), "file": "Makefile", "line": 3})
+        self.assertEqual(
+            (data["check"], data["place"], data["hides"]), ("", "check-coverage--cpp--root", [data["place"]])
+        )
+        self.assertEqual(schema_errors(data, "results", "next-step"), [])
+        data = each_kind_of_step().next_steps[0].as_dict()
+        self.assertEqual((data["ecosystem"], data["unit"], data["points"]), ("", "", 33.33))
+
+    def test_a_project_with_one_unreadable_step_has_one_step_for_it(self) -> None:
+        """The validator's JSON for a project whose only CI job runs an action it cannot read."""
+        output = _unread_project_json()
+        data = json.loads(output)
+        self.assertEqual(schema_errors(data, "results"), [])
+        found = data["score"]
+        unread = [step for step in found["next_steps"] if step["unread"]]
+        (step,) = unread
+        self.assertEqual(step["unread"]["file"], ".github/workflows/ci.yml")
+        self.assertIn("some-org/lint-action@v1", step["message"])
+        self.assertIn("jobs.check.steps[1]", step["message"])
+        self.assertEqual(step["hint"], "pass --fetch to read it")
+        errors = [cell for cell in found["cells"] if cell["status"] == "ERROR"]
+        self.assertGreater(len(errors), 1)
+        self.assertEqual(sorted(step["hides"]), sorted(cell["place"] for cell in errors))
+        lost = sum(cell["weight"] - cell["filled"] for cell in errors)
+        self.assertAlmostEqual(step["points"], 100 * lost / found["slots"], places=1)
+        self.assertNotIn("ERROR", [other["status"] for other in found["next_steps"] if not other["unread"]])
 
 
 class SummaryTests(unittest.TestCase):
@@ -390,6 +552,8 @@ class SummaryTests(unittest.TestCase):
                 "points": 100.0,
                 "message": "",
                 "hint": "run gcovr in CI",
+                "unread": None,
+                "hides": ["check-coverage--cpp--root"],
             },
         )
 

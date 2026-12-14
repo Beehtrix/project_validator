@@ -98,6 +98,10 @@ Every unfilled slot is a next step with the points it is worth, most first, its 
 and tools (`policy/hints.toml`): `coverage (C++ in lib): +4.2 points; consider measuring branch coverage in CI: gcovr
 --xml, llvm-cov report`.
 
+A slot whose answer is unknown is no step of its own: each item not read is one, naming its file and step, worth its
+share of every slot it hides (a slot's points split evenly over its unread items). Its action is `--fetch` for another
+repository's workflow or action, else running the tool in a step the validator reads.
+
 ## Gates
 
 `--require CHECK[,CHECK...]` fails the run (exit 3, the reason on stderr) unless every slot of those checks is in place;

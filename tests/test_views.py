@@ -19,7 +19,7 @@ from typing import Any, ClassVar
 from unittest import mock
 
 from project_validator.addresses import check_id
-from project_validator.analysis import Analysis, analyse
+from project_validator.analysis import Analysis, Git, analyse
 from project_validator.cli import EXIT_FAILURE, EXIT_USAGE
 from project_validator.core import Check, ExtractionError, Placed, Progress, Result, Status
 from project_validator.plugins import discover
@@ -31,6 +31,8 @@ from project_validator.views.common import LanguageView, language_views
 from project_validator.views.progress import ProgressView
 from tests.support import FIXTURES, json_output, make_context, requires_rich, temp_project
 from tests.test_cli import run_cli
+from tests.test_navigation import GIT
+from tests.test_score import FAIL, each_kind_of_step, project_wide, scored
 
 requires_textual = unittest.skipUnless(tui.available(), "textual is not installed")
 
@@ -308,8 +310,64 @@ class TextTests(unittest.TestCase):
         self.assertRegex(text.render(analysis), r"could not be read: .*the CI configuration raised ValueError")
 
 
+# The next steps of `each_kind_of_step`, in colour at 60 columns, each line's trailing spaces left out.
+STEPS_IN_COLOUR = (
+    "",
+    "\x1b[1mNext steps\x1b[0m",
+    "\x1b[1;32m+33.3\x1b[0m  \x1b[1mnot read\x1b[0m\x1b[36m  ci.yml:7\x1b[0m",
+    "       \x1b[2mthe action o/a@v1: its action.yml is not read; pass \x1b[0m",
+    "       \x1b[2m--fetch to read it\x1b[0m",
+    "\x1b[1;32m+33.3\x1b[0m  \x1b[1mcoverage\x1b[0m\x1b[36m  C++ in lib\x1b[0m",
+    "       \x1b[2mrun gcovr\x1b[0m",
+    "\x1b[1;32m+25.0\x1b[0m  \x1b[1mfuzz-testing\x1b[0m\x1b[36m  C++\x1b[0m",
+    "",
+    "\x1b[1;32m +8.3\x1b[0m  \x1b[1mlicense\x1b[0m",
+    "       \x1b[2mlicense FAIL\x1b[0m",
+    "",
+)
+
+# The top next steps of `each_kind_of_step` in the HTML report, the unread item's gate as `unread`.
+TOP_STEPS = (
+    '<ol style="padding-left:1.2rem;margin:0">'
+    '<li><strong style="color:var(--pass)">+33.3</strong> {unread} <span class=muted>(ci.yml:7)</span><br>'
+    "<span class=muted>the action o/a@v1: its action.yml is not read; pass --fetch to read it</span></li>"
+    '<li><strong style="color:var(--pass)">+33.3</strong> <a href="#check-coverage--cpp--lib"><code>coverage</code></a>'
+    " <span class=muted>(C++ in lib)</span><br><span class=muted>run gcovr</span></li>"
+    '<li><strong style="color:var(--pass)">+25.0</strong> '
+    '<a href="#check-fuzz-testing--cpp--root"><code>fuzz-testing</code></a> <span class=muted>(C++)</span></li>'
+    '<li><strong style="color:var(--pass)">+8.3</strong> <a href="#check-license--project"><code>license</code></a>'
+    "<br><span class=muted>license FAIL</span></li></ol>"
+)
+UNREAD_URL = f"https://github.com/o/r/blob/{'c' * 40}/ci.yml#L7"
+
+# The next steps table of `each_kind_of_step`.
+STEPS_TABLE = (
+    '<div class="table-wrap"><table><caption class="sr-only">Next steps</caption><thead><tr>'
+    '<th scope="col">Points</th><th scope="col">Gate</th><th scope="col">Where</th><th scope="col">Now</th>'
+    '<th scope="col">What was found</th></tr></thead><tbody>'
+    '<tr id="step-unread-b888867e44b2"><td><strong class="plus">+33.3</strong></td><td>not read</td><td>ci.yml:7</td>'
+    '<td><span class="pill s-ERROR">! ERROR</span></td><td>the action o/a@v1: its action.yml is not read<br>'
+    '<span class="muted">pass --fetch to read it</span></td></tr>'
+    '<tr id="step-coverage--cpp--lib"><td><strong class="plus">+33.3</strong></td>'
+    '<td><a href="#check-coverage--cpp--lib"><code>coverage</code></a></td><td>C++ in lib</td>'
+    '<td><span class="pill s-FAIL">✘ FAIL</span></td><td>no coverage<br><span class="muted">run gcovr</span></td></tr>'
+    '<tr id="step-fuzz-testing--cpp--root"><td><strong class="plus">+25.0</strong></td>'
+    '<td><a href="#check-fuzz-testing--cpp--root"><code>fuzz-testing</code></a></td><td>C++</td>'
+    '<td><span class="pill s-FAIL">✘ FAIL</span></td><td></td></tr>'
+    '<tr id="step-license--project"><td><strong class="plus">+8.3</strong></td>'
+    '<td><a href="#check-license--project"><code>license</code></a></td><td>the whole project</td>'
+    '<td><span class="pill s-FAIL">✘ FAIL</span></td><td>license FAIL</td></tr></tbody></table></div>'
+)
+
+
 @requires_rich
 class ConsoleTests(unittest.TestCase):
+    bare: ClassVar[Analysis]  # the analysis of MIXED with no results, for a score of its own
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.bare = dataclasses.replace(_analysis(), reports=())
+
     def _render(self, analysis: Analysis, **options: bool) -> str:
         stream = io.StringIO()
         console_view.render(analysis, stream, width=120, **options)
@@ -322,6 +380,32 @@ class ConsoleTests(unittest.TestCase):
                 self.assertIn(expected, output)
         self.assertRegex(output, r"\d+% +\S+ +\d+ of \d+ gates in place")
         self.assertNotIn("Level", output)
+
+    def _steps(self, found: Score, *, verbose: bool = False, width: int = 60) -> str:
+        """The console report's next steps of `found`, in colour."""
+        stream = io.StringIO()
+        analysis = dataclasses.replace(self.bare, score=found)
+        with mock.patch.dict("os.environ", {"TERM": "xterm", "NO_COLOR": ""}):
+            console_view.render(analysis, stream, verbose=verbose, width=width)
+        output = stream.getvalue()
+        return output[output.index("\n\x1b[1mNext steps") :]
+
+    def test_each_next_step_says_its_points_gate_where_and_what_to_do(self) -> None:
+        lines = tuple(line.rstrip() for line in self._steps(each_kind_of_step()).split("\n"))
+        self.assertEqual(lines, STEPS_IN_COLOUR)
+
+    def test_the_points_are_never_wrapped(self) -> None:
+        output = re.sub(r"\x1b\[[0-9;]*m", "", self._steps(each_kind_of_step(), width=12))
+        self.assertEqual(re.findall(r"\+[0-9.]+", output), ["+33.3", "+33.3", "+25.0", "+8.3"])
+
+    def test_past_eight_next_steps_the_rest_are_counted_unless_verbose(self) -> None:
+        nine = scored([project_wide(f"gate-{n}", FAIL) for n in range(9)])
+        output = self._steps(nine)
+        self.assertEqual(output.count("+11.1"), 8)
+        self.assertTrue(output.endswith("\n\x1b[2;3m… 1 more (--verbose)\x1b[0m\n"))
+        verbose = self._steps(nine, verbose=True)
+        self.assertEqual((verbose.count("+11.1"), verbose.count("more")), (9, 0))
+        self.assertNotIn("more", self._steps(scored([project_wide(f"gate-{n}", FAIL) for n in range(8)])))
 
     def test_code_named_apart_is_listed_with_the_score(self) -> None:
         output = self._render(_named_analysis())
@@ -413,6 +497,37 @@ class HtmlTests(unittest.TestCase):
         cls.document = html.render(cls.analysis)
         cls.tags = _Tags()
         cls.tags.feed(cls.document)
+
+    def _document(self, found: Score | None, git: Git | None = None) -> str:
+        return html.render(dataclasses.replace(self.analysis, score=found, git=git or Git()))
+
+    def _top_steps(self, found: Score, git: Git | None = None) -> str:
+        document = self._document(found, git)
+        start = document.index("<h3>Next steps</h3>") + len("<h3>Next steps</h3>")
+        return document[start : document.index('<p style="margin-bottom:0"><a href="#next">')]
+
+    def test_the_top_five_next_steps_link_their_places_and_say_what_to_do(self) -> None:
+        found = each_kind_of_step()
+        self.assertEqual(self._top_steps(found, GIT), TOP_STEPS.format(unread=f'<a href="{UNREAD_URL}">not read</a>'))
+        self.assertEqual(self._top_steps(found), TOP_STEPS.format(unread="not read"))
+        six = scored([project_wide(f"gate-{n}", FAIL) for n in range(6)])
+        self.assertEqual(self._top_steps(six).count("<li>"), 5)
+        self.assertEqual(self._top_steps(scored()), "<p>Every gate is in place.</p>")
+
+    def test_the_next_steps_table_says_each_step_s_gate_where_and_what_was_found(self) -> None:
+        document = self._document(each_kind_of_step())
+        start = document.index('<div class="table-wrap"><table><caption class="sr-only">Next steps</caption>')
+        end = document.index("</table></div>", start) + len("</table></div>")
+        self.assertEqual(document[start:end], STEPS_TABLE)
+
+    def test_the_overview_has_the_breakdowns_and_the_top_next_steps(self) -> None:
+        document = self._document(_units_score(lib=Status.PASS, app=Status.FAIL))
+        found = document[document.index('<div class="wrap grid two">') :]
+        self.assertTrue(found.startswith('<div class="wrap grid two"><div class="card"><h3>Gates in place, by '))
+        self.assertIn('</div><h3>Gates in place, by unit</h3><div class="breakdown">', found)
+        self.assertIn('<a href="#next">All next steps →</a></p></div></div><section class="wrap" id="detected">', found)
+        unscored = self._document(None)
+        self.assertIn('</div></div></section><section class="wrap" id="detected">', unscored)
 
     def test_every_section_the_navigation_links_is_in_the_report(self) -> None:
         """compiler-explorer's report, whose facts could not be extracted, linked to sections it did not have."""

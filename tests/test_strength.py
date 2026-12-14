@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from collections.abc import Mapping
 from dataclasses import replace
+from unittest import mock
 
 from project_validator.core import Status
 from project_validator.facts import Facts, Origin
@@ -150,6 +151,12 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(_scored({"clang-tidy": 0.4, "cppcheck": 0.3})[2], ["static-analysis"])
         self.assertEqual(_scored({})[0], 1)
 
+    def test_a_gate_turned_off_more_than_half_is_a_step_to_turn_it_back_on(self) -> None:
+        found = score([report("static-analysis", PASS, place(PASS, "clang-tidy"))], strengths={"clang-tidy": 0.4})
+        (step,) = found.next_steps
+        self.assertEqual(step.message, "its tools are turned off more than half (strength 0.40)")
+        self.assertTrue(step.hint.startswith("turn back on what their configuration and the code's suppressions"))
+
     def test_a_slot_is_filled_as_far_as_its_strongest_tool_is_strong(self) -> None:
         """A tool at 0.9 strength fills 0.9 of its slot."""
         self.assertAlmostEqual(_scored({"clang-tidy": 0.4, "cppcheck": 0.6})[0], 0.6)
@@ -226,6 +233,31 @@ class ReenableTests(unittest.TestCase):
         reports = [report("static-analysis", PASS, place(PASS, "clang-tidy", "cppcheck"))]
         found = score(reports, strengths={"clang-tidy": 0.6}, turned_off=(off,))
         self.assertFalse([step for step in found.next_steps if step.message.startswith("re-enable")])
+
+    def test_the_step_is_the_first_passing_slot_its_tool_reaches(self) -> None:
+        off = TurnedOff(tool="clang-tidy", diagnostic="bugprone-a", path=".clang-tidy", weight=0.25)
+        failing = place(Status.FAIL, "clang-tidy", unit="a")
+        reports = [
+            report("tests-run", PASS, place(PASS)),
+            report("static-analysis", PASS, failing, place(PASS, "clang-tidy")),
+        ]
+        found = score(reports, strengths={"clang-tidy": 0.4}, turned_off=(off,))
+        [step] = [step for step in found.next_steps if step.message.startswith("re-enable")]
+        self.assertEqual(
+            (step.check, step.unit, step.tier, step.status, step.hides),
+            ("static-analysis", ".", "core", PASS, ("check-static-analysis--cpp--root",)),
+        )
+
+    def test_restored_extra_credit_is_a_gain(self) -> None:
+        """cppcheck keeps the slot filled; clang-tidy back at 0.85 raises the tools' mean strength, so extra credit."""
+        off = TurnedOff(tool="clang-tidy", diagnostic="bugprone-a", path=".clang-tidy", weight=0.25)
+        reports = [report("static-analysis", PASS, place(PASS, "clang-tidy", "cppcheck"))]
+        found = score(reports, strengths={"clang-tidy": 0.6}, turned_off=(off,))
+        [step] = [step for step in found.next_steps if step.message.startswith("re-enable")]
+        self.assertAlmostEqual(step.points, 100 * 0.25 * 0.25 / 2)  # a quarter slot, by a quarter of the mean
+        with mock.patch("project_validator.score.SMALLEST_STEP", step.points):
+            again = score(reports, strengths={"clang-tidy": 0.6}, turned_off=(off,))
+        self.assertIn(step, again.next_steps)  # a gain of just the smallest step is shown
 
     def test_it_restores_its_own_tool_alone(self) -> None:
         off = TurnedOff(tool="clang-tidy", diagnostic="bugprone-a", path=".clang-tidy", weight=0.15)

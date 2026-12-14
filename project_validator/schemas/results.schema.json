@@ -9,7 +9,7 @@
       "const": "results"
     },
     "version": {
-      "const": "6"
+      "const": "7"
     },
     "results": {
       "type": "array",
@@ -321,6 +321,7 @@
       "additionalProperties": false
     },
     "next-step": {
+      "description": "A slot not filled, with what filling it is worth; or an unread item (check \"\"), worth its share of every slot it hides.",
       "type": "object",
       "properties": {
         "id": {
@@ -334,7 +335,7 @@
         },
         "place": {
           "$ref": "#/$defs/id",
-          "description": "The id of the place whose result the slot is."
+          "description": "The id of the place whose result the slot is; for an unread item, the heaviest slot it hides."
         },
         "check": {
           "type": "string"
@@ -355,9 +356,30 @@
         "hint": {
           "type": "string",
           "description": "The action: what to do to fill the slot, the first of its result's details that says what to do."
+        },
+        "unread": {
+          "description": "The detail of the item not read, whose step this is; null for a slot's own step.",
+          "anyOf": [{ "$ref": "#/$defs/detail" }, { "type": "null" }]
+        },
+        "hides": {
+          "$ref": "#/$defs/strings",
+          "description": "The ids of the places whose slots the step fills, the heaviest first."
         }
       },
-      "required": ["id", "ecosystem", "unit", "place", "check", "tier", "status", "points", "message", "hint"],
+      "required": [
+        "id",
+        "ecosystem",
+        "unit",
+        "place",
+        "check",
+        "tier",
+        "status",
+        "points",
+        "message",
+        "hint",
+        "unread",
+        "hides"
+      ],
       "additionalProperties": false
     },
     "losses": {
@@ -502,7 +524,7 @@
       "additionalProperties": false
     },
     "id": {
-      "description": "A stable id, built by project_validator.addresses: check-<check> for a check, check-<check>--<ecosystem>--<unit> for a place (check-coverage--cpp--root; the unit left out for the whole project, an ecosystem of \"\" as project), step-<check>--<ecosystem>--<unit> for a next step.",
+      "description": "A stable id, built by project_validator.addresses: check-<check> for a check, check-<check>--<ecosystem>--<unit> for a place (check-coverage--cpp--root; the unit left out for the whole project, an ecosystem of \"\" as project), step-<check>--<ecosystem>--<unit> for a next step, step-unread-<digest> for an unread item's.",
       "type": "string",
       "pattern": "^(check|step)-[a-z0-9_-]+$"
     },

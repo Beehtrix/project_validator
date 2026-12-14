@@ -19,6 +19,15 @@ _ALLOW_UNKNOWN = "pass --allow-unknown to judge only what could be read"
 # An unread reusable workflow or action may already run what is missing (upstream #487), so check it before adding.
 _UNREAD_CI = re.compile(r"reusable workflow .* is not read|action\.yml is not read: ")
 _CHECK_UNREAD = "check the reusable workflows and actions CI uses, which may already do this"
+# Each unknown's detail starts so; the score makes each one a next step (upstream #586).
+UNREAD = "not read: "
+# Another repository's action or reusable workflow, which `--fetch` reads; anything else needs a readable step.
+_FETCHED = re.compile(
+    r"the action [\w.-]+/[\w.-]+\S*@\S+: its action\.yml is not read"
+    r"|reusable workflow [\w.-]+/[\w.-]+/\S+@\S+, which is not read"
+)
+_FETCH = "pass --fetch to read it"
+_READABLE = "run the tool in a step the validator reads (a plain `run:` command), or correct what the reason names"
 
 
 class Judge[A](Protocol):
@@ -32,13 +41,19 @@ def unknown(
 ) -> Result:
     """The error for an unknown answer: what could not be read, what could, and what to do (checking unread
     reusable workflows and actions first, then the policy's advice)."""
-    unread = tuple(dict.fromkeys(reworded(f"not read: {found}", found) for found in unknowns))
+    unread = tuple(dict.fromkeys(reworded(f"{UNREAD}{found}", found) for found in unknowns))
     check = (_CHECK_UNREAD,) if any(_UNREAD_CI.search(found) for found in unread) else ()
     return Result(
         status=Status.ERROR,
         message=f"{message} is unknown: {because}",
         details=(*unread, *check, *details, _ALLOW_UNKNOWN),
     )
+
+
+def unread_action(detail: str) -> str:
+    """What makes an unread item's detail readable: `--fetch` for another repository's workflow or action, else a
+    readable step."""
+    return _FETCH if _FETCHED.search(detail) else _READABLE
 
 
 def skipped_or_unknown(
@@ -105,6 +120,7 @@ def tools_ran(answer: ToolAnswer) -> str:
 
 
 __all__ = [
+    "UNREAD",
     "Judge",
     "alternatives",
     "both",
@@ -114,4 +130,5 @@ __all__ = [
     "skipped_or_unknown",
     "tools_ran",
     "unknown",
+    "unread_action",
 ]

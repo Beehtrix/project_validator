@@ -122,6 +122,7 @@ Every view addresses a check, a place and a next step by the same stable id, bui
 | a place | `place_id(check, ecosystem, unit)` | `check-coverage--cpp--root` |
 | a place of the whole project | `place_id(check, ecosystem, "")` | `check-license--project` |
 | a next step | `step_id(check, ecosystem, unit)` | `step-coverage--csharp--root` |
+| an unread item's next step | `unread_step_id(detail)`, a digest of its text | `step-unread-3f2a9c01d4e5` |
 | a language's view | `language_id(language)` | `language-cpp` |
 
 Each part is a `key(name)`: lower case, `+` as `p`, `#` as `sharp`, a leading `.` as `dot`, any other run of characters
